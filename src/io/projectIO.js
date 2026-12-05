@@ -1,0 +1,135 @@
+import { store } from '../state/store.js';
+import { audioEngine, encodeWav16Stereo } from '../audio/audioEngine.js';
+
+export function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function blobToBase64(blob) {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToArrayBuffer(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+export async function serializeProject() {
+  const s = store.state;
+  const audioAssets = {};
+
+  for (const [clipId, buf] of store.audioBuffers.entries()) {
+    const ch0 = buf.getChannelData(0);
+    const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
+    const wav = encodeWav16Stereo(ch0, ch1, buf.sampleRate);
+    audioAssets[clipId] = await blobToBase64(wav);
+  }
+
+  return {
+    format: 'don-key-studio-project',
+    version: 1,
+    savedAt: new Date().toISOString(),
+    name: s.name,
+    bpm: s.bpm,
+    timeSigNum: s.timeSigNum,
+    timeSigDen: s.timeSigDen,
+    totalBars: s.totalBars,
+    loopEnabled: s.loopEnabled,
+    loopStartBeat: s.loopStartBeat,
+    loopEndBeat: s.loopEndBeat,
+    metronomeEnabled: s.metronomeEnabled,
+    masterVolume: s.masterVolume,
+    mjReverb: s.mjReverb,
+    video: {
+      missionId: s.video.missionId,
+      name: s.video.name,
+      offsetSec: s.video.offsetSec,
+      muted: s.video.muted
+    },
+    tracks: s.tracks,
+    audioAssets
+  };
+}
+
+export async function saveProjectFile() {
+  const payload = await serializeProject();
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const safeName = (store.state.name || 'proyecto-don-key').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  downloadBlob(blob, `${safeName}.dkproj`);
+}
+
+export async function loadProjectFile(file, videoEngine = null) {
+  const text = await file.text();
+  const data = JSON.parse(text);
+  if (data.format !== 'don-key-studio-project') {
+    throw new Error('El archivo no es un proyecto válido de Don-Key Studio (.dkproj).');
+  }
+
+  audioEngine.stop();
+  store.audioBuffers.clear();
+
+  const s = store.state;
+  s.name = data.name || file.name.replace(/\.dkproj$/i, '');
+  s.bpm = Number(data.bpm) || 120;
+  s.timeSigNum = Number(data.timeSigNum) || 4;
+  s.timeSigDen = Number(data.timeSigDen) || 4;
+  s.totalBars = Number(data.totalBars) || 32;
+  s.loopEnabled = Boolean(data.loopEnabled);
+  s.loopStartBeat = Number(data.loopStartBeat) || 0;
+  s.loopEndBeat = Number(data.loopEndBeat) || 16;
+  s.metronomeEnabled = Boolean(data.metronomeEnabled);
+  s.masterVolume = data.masterVolume ?? 0.88;
+  if (data.mjReverb) s.mjReverb = data.mjReverb;
+  s.tracks = Array.isArray(data.tracks) ? data.tracks : [];
+  s.selectedTrackId = s.tracks[0]?.id || null;
+  s.selectedClipId = s.tracks[0]?.clips?.[0]?.id || null;
+  s.playheadBeat = 0;
+
+  // Decode audio clip assets
+  if (data.audioAssets && Object.keys(data.audioAssets).length > 0) {
+    const ctx = await audioEngine.ensureContext();
+    for (const [clipId, b64] of Object.entries(data.audioAssets)) {
+      try {
+        const ab = base64ToArrayBuffer(b64);
+        const decoded = await ctx.decodeAudioData(ab);
+        store.audioBuffers.set(clipId, decoded);
+      } catch (err) {
+        console.warn('[projectIO] No se pudo decodificar clip de audio:', clipId, err);
+      }
+    }
+  }
+
+  // Restore built-in mission video if saved
+  if (data.video && videoEngine) {
+    s.video.offsetSec = Number(data.video.offsetSec) || 0;
+    s.video.muted = data.video.muted !== false;
+    if (data.video.missionId) {
+      await videoEngine.loadMission(data.video.missionId);
+    }
+  }
+
+  audioEngine.syncTracksGraph();
+  audioEngine.updateMJReverb();
+  audioEngine.updateMasterVolume(s.masterVolume);
+  store.emit('tracksChanged');
+  store.emit('selectionChanged');
+  store.emit('transportChanged');
+  store.emit('reverbChanged');
+}

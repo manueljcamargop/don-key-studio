@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Don-Key Studio · DAW Multipista Web</title>
+  <meta name="description" content="Don-Key Studio: DAW multipista web estilo BandLab con 136 sonidos General MIDI (.sf3), pistas de audio, Piano Roll, Mezclador con MJ Reverb y pista de video sincronizada." />
+  <link rel="icon" type="image/png" href="./assets/don-key-icon-256.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app" class="studio-shell">
+    <header id="transport-bar" class="transport-bar" aria-label="Barra de transporte y proyecto"></header>
+
+    <main class="studio-workspace">
+      <section class="arrangement-area" aria-label="Línea de tiempo multipista">
+        <div id="timeline-toolbar" class="timeline-toolbar"></div>
+        <div id="timeline-container" class="timeline-container"></div>
+      </section>
+
+      <aside id="video-dock" class="video-dock hidden" aria-label="Monitor de video sincronizado"></aside>
+    </main>
+
+    <section id="bottom-drawer" class="bottom-drawer" aria-label="Paneles de instrumento, edición y mezcla">
+      <div id="bottom-tabs" class="bottom-tabs" role="tablist"></div>
+      <div id="bottom-content" class="bottom-content"></div>
+    </section>
+
+    <div id="floating-video-host" class="floating-video-host hidden" role="dialog" aria-label="Monitor de video flotante"></div>
+    <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
