@@ -26,16 +26,13 @@ const PAGE_TABS = [
   { id: 'mixer', label: 'MIX', title: 'Mezclador + MJ Reverb' }
 ];
 
-function formatBarBeatTick(beat, num) {
-  const safe = Math.max(0, beat);
-  const bar = Math.floor(safe / num) + 1;
-  const beatInBar = Math.floor(safe % num) + 1;
-  const tick = Math.floor((safe - Math.floor(safe)) * 480);
-  return `${bar}.${beatInBar}.${String(tick).padStart(3, '0')}`;
+function formatBarBeatTick(beat) {
+  const info = store.beatToBarBeatTick(beat);
+  return `${info.bar}.${info.beatInBar}.${String(info.tick).padStart(3, '0')}`;
 }
 
-function formatSmpte24(beat, bpm) {
-  const totalSec = Math.max(0, (beat * 60) / (bpm || 120));
+function formatSmpte24(beat) {
+  const totalSec = store.beatToSeconds(beat);
   const hrs = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = Math.floor(totalSec % 60);
@@ -87,7 +84,10 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
           <option value="4/4">4/4</option>
           <option value="3/4">3/4</option>
           <option value="6/8">6/8</option>
+          <option value="2/4">2/4</option>
           <option value="5/4">5/4</option>
+          <option value="7/8">7/8</option>
+          <option value="12/8">12/8</option>
         </select>
         <span class="md-stat-lbl">Compás</span>
       </div>
@@ -150,9 +150,18 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
 
   function syncUI() {
     const s = store.state;
+    const curBpm = store.getBpmAtBeat(s.playheadBeat);
+    const curTs = store.getTimeSigAtBeat(s.playheadBeat);
     if (document.activeElement !== nameInput) nameInput.value = s.name;
-    if (document.activeElement !== bpmInput) bpmInput.value = s.bpm;
-    timeSigSelect.value = `${s.timeSigNum}/${s.timeSigDen}`;
+    if (document.activeElement !== bpmInput) bpmInput.value = curBpm;
+    const tsVal = `${curTs.num}/${curTs.den}`;
+    if (![...timeSigSelect.options].some((o) => o.value === tsVal)) {
+      const opt = document.createElement('option');
+      opt.value = tsVal;
+      opt.textContent = tsVal;
+      timeSigSelect.appendChild(opt);
+    }
+    timeSigSelect.value = tsVal;
     btnPlay.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
     btnPlay.classList.toggle('active', s.isPlaying);
     btnRecord.classList.toggle('active', s.isRecording);
@@ -163,8 +172,17 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
   }
 
   function updateLCD(beat) {
-    lcdBars.textContent = formatBarBeatTick(beat, store.state.timeSigNum);
-    lcdSmpte.textContent = formatSmpte24(beat, store.state.bpm);
+    lcdBars.textContent = formatBarBeatTick(beat);
+    lcdSmpte.textContent = formatSmpte24(beat);
+    if (document.activeElement !== bpmInput) {
+      const curBpm = store.getBpmAtBeat(beat);
+      if (Number(bpmInput.value) !== curBpm) bpmInput.value = curBpm;
+    }
+    const curTs = store.getTimeSigAtBeat(beat);
+    const tsVal = `${curTs.num}/${curTs.den}`;
+    if (timeSigSelect.value !== tsVal && [...timeSigSelect.options].some((o) => o.value === tsVal)) {
+      timeSigSelect.value = tsVal;
+    }
   }
 
   for (const btn of pageBtns) {
@@ -217,18 +235,27 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
   });
 
   bpmInput.addEventListener('change', () => {
-    const val = Math.max(40, Math.min(240, Number(bpmInput.value) || 120));
-    store.state.bpm = val;
+    const val = Math.max(40, Math.min(240, Math.round(Number(bpmInput.value) || 120)));
+    if (store.state.tempoEvents.length > 0 && store.state.playheadBeat > 0.05) {
+      store.addTempoEvent(store.state.playheadBeat, val);
+    } else {
+      store.state.bpm = val;
+      store.emit('transportChanged');
+      store.emit('tracksChanged');
+    }
     bpmInput.value = val;
-    store.emit('transportChanged');
   });
 
   timeSigSelect.addEventListener('change', () => {
     const [num, den] = timeSigSelect.value.split('/').map(Number);
-    store.state.timeSigNum = num || 4;
-    store.state.timeSigDen = den || 4;
-    store.emit('transportChanged');
-    store.emit('tracksChanged');
+    if (store.state.timeSigEvents.length > 0 && store.state.playheadBeat > 0.05) {
+      store.addTimeSigEvent(store.state.playheadBeat, num || 4, den || 4);
+    } else {
+      store.state.timeSigNum = num || 4;
+      store.state.timeSigDen = den || 4;
+      store.emit('transportChanged');
+      store.emit('tracksChanged');
+    }
   });
 
   btnUndo.addEventListener('click', () => {

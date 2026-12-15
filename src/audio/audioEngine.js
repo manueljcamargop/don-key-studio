@@ -308,7 +308,7 @@ export class AudioEngine {
     const updatePlayhead = () => {
       if (!store.state.isPlaying) return;
       const elapsedSec = Math.max(0, this.ctx.currentTime - this.playStartCtxTime);
-      let beat = this.playStartBeat + (elapsedSec * store.state.bpm) / 60;
+      let beat = store.secondsToBeat(store.beatToSeconds(this.playStartBeat) + elapsedSec);
 
       if (store.state.loopEnabled && store.state.loopEndBeat > store.state.loopStartBeat) {
         const loopLen = store.state.loopEndBeat - store.state.loopStartBeat;
@@ -392,11 +392,12 @@ export class AudioEngine {
 
   schedulerTick() {
     if (!store.state.isPlaying || !this.ctx) return;
-    const secPerBeat = 60 / store.state.bpm;
     const lookaheadSec = 0.14;
     const nowCtx = this.ctx.currentTime;
-    const curBeat = this.playStartBeat + Math.max(0, nowCtx - this.playStartCtxTime) / secPerBeat;
-    let windowEndBeat = curBeat + lookaheadSec / secPerBeat;
+    const playStartSec = store.beatToSeconds(this.playStartBeat);
+    const curSec = playStartSec + Math.max(0, nowCtx - this.playStartCtxTime);
+    const curBeat = store.secondsToBeat(curSec);
+    let windowEndBeat = store.secondsToBeat(curSec + lookaheadSec);
 
     if (store.state.loopEnabled && store.state.loopEndBeat > store.state.loopStartBeat) {
       windowEndBeat = Math.min(windowEndBeat, store.state.loopEndBeat);
@@ -412,8 +413,8 @@ export class AudioEngine {
       for (let b = startInt; b <= endInt; b++) {
         if (b > this.lastMetronomeBeat && b >= 0) {
           this.lastMetronomeBeat = b;
-          const when = this.playStartCtxTime + (b - this.playStartBeat) * secPerBeat;
-          const isDownbeat = b % store.state.timeSigNum === 0;
+          const when = this.playStartCtxTime + (store.beatToSeconds(b) - playStartSec);
+          const isDownbeat = store.beatToBarBeatTick(b).beatInBar === 1;
           this.scheduleMetronomeClick(when, isDownbeat);
         }
       }
@@ -439,9 +440,10 @@ export class AudioEngine {
           for (const note of clip.notes) {
             const absStart = clip.startBeat + note.start;
             if (absStart > fromBeat && absStart <= windowEndBeat && absStart < clipEnd) {
-              const whenSec = this.playStartCtxTime + (absStart - this.playStartBeat) * secPerBeat;
-              const clippedDurBeats = Math.min(note.duration, clipEnd - absStart);
-              const durSec = Math.max(0.04, clippedDurBeats * secPerBeat);
+              const absStartSec = store.beatToSeconds(absStart);
+              const absEndSec = store.beatToSeconds(Math.min(absStart + note.duration, clipEnd));
+              const whenSec = this.playStartCtxTime + (absStartSec - playStartSec);
+              const durSec = Math.max(0.04, absEndSec - absStartSec);
               const delayMs = Math.max(0, (whenSec - this.ctx.currentTime) * 1000);
               const pitch = isDrum ? note.pitch : Math.max(0, Math.min(127, note.pitch + (track.transpose || 0)));
 
@@ -471,7 +473,7 @@ export class AudioEngine {
       } else if (track.type === 'audio') {
         for (const clip of track.clips) {
           if (clip.startBeat > fromBeat && clip.startBeat <= windowEndBeat) {
-            const whenSec = this.playStartCtxTime + (clip.startBeat - this.playStartBeat) * secPerBeat;
+            const whenSec = this.playStartCtxTime + (store.beatToSeconds(clip.startBeat) - playStartSec);
             this.startAudioClipNode(track, clip, strip.input, whenSec, 0);
           }
         }
@@ -482,8 +484,8 @@ export class AudioEngine {
   }
 
   scheduleAudioClipsFrom(beatPos, ctxStartTime) {
-    const secPerBeat = 60 / store.state.bpm;
     const anySolo = store.state.tracks.some((t) => t.solo);
+    const posSec = store.beatToSeconds(beatPos);
     for (const track of store.state.tracks) {
       if (track.type !== 'audio') continue;
       const audible = !track.mute && (!anySolo || track.solo);
@@ -494,8 +496,8 @@ export class AudioEngine {
       for (const clip of track.clips) {
         const clipEnd = clip.startBeat + clip.lengthBeats;
         if (clip.startBeat <= beatPos && clipEnd > beatPos) {
-          const skipBeats = beatPos - clip.startBeat;
-          this.startAudioClipNode(track, clip, strip.input, ctxStartTime, skipBeats * secPerBeat);
+          const skipSec = Math.max(0, posSec - store.beatToSeconds(clip.startBeat));
+          this.startAudioClipNode(track, clip, strip.input, ctxStartTime, skipSec);
         }
       }
     }
@@ -505,8 +507,10 @@ export class AudioEngine {
     const buf = store.audioBuffers.get(clip.id);
     if (!buf || !this.ctx) return;
 
-    const secPerBeat = 60 / store.state.bpm;
-    const totalClipSec = clip.lengthBeats * secPerBeat;
+    const totalClipSec = Math.max(
+      0.01,
+      store.beatToSeconds(clip.startBeat + clip.lengthBeats) - store.beatToSeconds(clip.startBeat)
+    );
     const playDur = totalClipSec - skipSec;
     if (playDur <= 0.01) return;
 
@@ -722,7 +726,6 @@ export class AudioEngine {
    */
   async exportMasterWav() {
     const sampleRate = 44100;
-    const secPerBeat = 60 / store.state.bpm;
 
     let maxBeat = 4;
     for (const t of store.state.tracks) {
@@ -731,7 +734,7 @@ export class AudioEngine {
       }
     }
     const tailSec = store.state.mjReverb.bypass ? 1.0 : Math.min(4.5, store.state.mjReverb.params.decayS + 0.8);
-    const totalSec = maxBeat * secPerBeat + tailSec;
+    const totalSec = store.beatToSeconds(maxBeat) + tailSec;
     const totalSamples = Math.ceil(totalSec * sampleRate);
 
     // Render dry mix and reverb send mix separately via OfflineAudioContext
@@ -761,8 +764,9 @@ export class AudioEngine {
             for (const note of clip.notes) {
               const absStart = clip.startBeat + note.start;
               if (absStart >= clipEnd) continue;
-              const startSec = absStart * secPerBeat;
-              const durSec = Math.max(0.05, Math.min(note.duration, clipEnd - absStart) * secPerBeat);
+              const startSec = store.beatToSeconds(absStart);
+              const endSec = store.beatToSeconds(Math.min(absStart + note.duration, clipEnd));
+              const durSec = Math.max(0.05, endSec - startSec);
               const pitch = isDrum ? note.pitch : Math.max(0, Math.min(127, note.pitch + (track.transpose || 0)));
               triggerFallbackVoice(ctx, gainNode, {
                 pitch,
@@ -779,7 +783,8 @@ export class AudioEngine {
           for (const clip of track.clips) {
             const buf = store.audioBuffers.get(clip.id);
             if (!buf) continue;
-            const clipSec = clip.lengthBeats * secPerBeat;
+            const clipStartSec = store.beatToSeconds(clip.startBeat);
+            const clipSec = Math.max(0.01, store.beatToSeconds(clip.startBeat + clip.lengthBeats) - clipStartSec);
             const offset = clip.offsetSec || 0;
             if (offset >= buf.duration) continue;
 
