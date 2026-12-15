@@ -21,8 +21,7 @@ export class VideoEngine {
   }
 
   beatToVideoTime(beat) {
-    const secPerBeat = 60 / store.state.bpm;
-    const dawSec = beat * secPerBeat;
+    const dawSec = store.beatToSeconds(beat);
     return dawSec - (store.state.video.offsetSec || 0);
   }
 

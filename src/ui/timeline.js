@@ -5,6 +5,7 @@ import { MISSION_VIDEOS } from '../state/constants.js';
 
 const TL_ICONS = {
   inspector: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>`,
+  browser: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M10 2.5v11"/></svg>`,
   clipStage: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="5" height="5" rx="1"/><rect x="9" y="2.5" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></svg>`,
   arrange: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4.5h7M5 8h9M3 11.5h6"/></svg>`,
   automation: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11.5l3.5-5 4 3 4.5-5.5"/><circle cx="5.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="9.5" cy="9.5" r="1.2" fill="currentColor"/></svg>`,
@@ -48,6 +49,7 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
     <div class="tl-tools-right">
       <input id="zoom-slider" type="range" min="24" max="110" value="48" class="studio-range tl-md-zoom" title="Zoom horizontal" />
       <button id="btn-md-eye" class="tl-md-btn" title="Ajustar proyecto a la vista (F)">${TL_ICONS.eye}</button>
+      <button id="btn-md-browser" class="tl-md-pill ${store.state.rightBrowserOpen ? 'active' : ''}" title="Mostrar u ocultar panel derecho (Instrumentos / Efectos / Explorador)">${TL_ICONS.browser}<span>Panel</span></button>
     </div>
   `;
 
@@ -148,6 +150,14 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   });
   store.on('inspectorChanged', (open) => {
     inspBtn.classList.toggle('active', Boolean(open));
+  });
+
+  const browserBtn = toolbarEl.querySelector('#btn-md-browser');
+  browserBtn.addEventListener('click', () => {
+    store.toggleRightBrowser();
+  });
+  store.on('rightBrowserChanged', (open) => {
+    browserBtn.classList.toggle('active', Boolean(open));
   });
 
   toolbarEl.querySelector('#btn-md-clipstage').addEventListener('click', () => {
@@ -255,7 +265,7 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   });
 
   function totalBeats() {
-    return store.state.totalBars * store.state.timeSigNum;
+    return store.getTotalBeats();
   }
 
   function beatToPx(beat) {
@@ -266,9 +276,136 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
     return Math.max(0, px / store.state.zoomPxPerBeat);
   }
 
+  function openTempoModal(beat, initialBpm, existingId = null) {
+    const modalRoot = document.getElementById('modal-root');
+    if (!modalRoot) return;
+    const barInfo = store.beatToBarBeatTick(beat);
+    const curBpm = Math.max(40, Math.min(240, Math.round(Number(initialBpm) || 120)));
+    modalRoot.classList.remove('hidden');
+    modalRoot.innerHTML = `
+      <div class="modal-box" style="max-width:360px">
+        <h2>${existingId ? 'Editar cambio de Tempo' : 'Añadir Tempo (BPM)'}</h2>
+        <p style="margin-bottom:10px;color:var(--text-dim);font-size:12px">
+          Posición: Compás <strong>${barInfo.bar}.${barInfo.beatInBar}</strong> (beat ${beat.toFixed(2)})
+        </p>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+          <label for="modal-bpm-input" style="font-size:12px;font-weight:600">BPM:</label>
+          <input id="modal-bpm-input" type="number" min="40" max="240" step="1" value="${curBpm}" class="md-stat-input" style="width:90px;padding:6px 8px;font-size:14px" />
+          <input id="modal-bpm-range" type="range" min="40" max="240" step="1" value="${curBpm}" class="studio-range" style="flex:1" />
+        </div>
+        <div class="modal-footer" style="display:flex;justify-content:space-between;gap:8px">
+          ${existingId ? `<button type="button" id="modal-tempo-del" class="studio-btn" style="border-color:var(--record);color:#ff8f8f">Eliminar</button>` : '<span></span>'}
+          <div style="display:flex;gap:8px">
+            <button type="button" id="modal-tempo-cancel" class="studio-btn">Cancelar</button>
+            <button type="button" id="modal-tempo-ok" class="studio-btn accent">Aplicar</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const numEl = modalRoot.querySelector('#modal-bpm-input');
+    const rngEl = modalRoot.querySelector('#modal-bpm-range');
+    numEl.addEventListener('input', () => { rngEl.value = numEl.value; });
+    rngEl.addEventListener('input', () => { numEl.value = rngEl.value; });
+
+    const close = () => {
+      modalRoot.classList.add('hidden');
+      modalRoot.innerHTML = '';
+    };
+    modalRoot.querySelector('#modal-tempo-cancel').addEventListener('click', close);
+    modalRoot.querySelector('#modal-tempo-del')?.addEventListener('click', () => {
+      store.removeTempoEvent(existingId);
+      close();
+      onToast('Cambio de tempo eliminado');
+    });
+    modalRoot.querySelector('#modal-tempo-ok').addEventListener('click', () => {
+      const val = Math.max(40, Math.min(240, Math.round(Number(numEl.value) || 120)));
+      if (existingId) {
+        store.updateTempoEvent(existingId, { bpm: val }, true);
+      } else {
+        store.addTempoEvent(beat, val);
+      }
+      close();
+      onToast(`Tempo ajustado a ${val} BPM`);
+    });
+    modalRoot.addEventListener('click', (e) => {
+      if (e.target === modalRoot) close();
+    }, { once: true });
+    numEl.focus();
+    numEl.select();
+  }
+
+  function openTimeSigModal(beat, initialNum = 4, initialDen = 4, existingId = null) {
+    const modalRoot = document.getElementById('modal-root');
+    if (!modalRoot) return;
+    const snappedBeat = store.snapToBarStart(beat);
+    const barInfo = store.beatToBarBeatTick(snappedBeat);
+    const presets = ['4/4', '3/4', '6/8', '2/4', '5/4', '7/8', '9/8', '12/8'];
+    modalRoot.classList.remove('hidden');
+    modalRoot.innerHTML = `
+      <div class="modal-box" style="max-width:380px">
+        <h2>${existingId ? 'Editar medida de compás' : 'Añadir medida de compás'}</h2>
+        <p style="margin-bottom:10px;color:var(--text-dim);font-size:12px">
+          Desde el inicio del <strong>Compás ${barInfo.bar}</strong>
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
+          ${presets.map((p) => `
+            <button type="button" class="studio-btn ts-preset-btn ${p === `${initialNum}/${initialDen}` ? 'accent' : ''}" data-ts="${p}">${p}</button>
+          `).join('')}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+          <span style="font-size:12px;color:var(--text-dim)">Personalizado:</span>
+          <input id="modal-ts-num" type="number" min="1" max="16" value="${initialNum}" class="md-stat-input" style="width:56px;padding:4px 6px" />
+          <span>/</span>
+          <select id="modal-ts-den" class="md-stat-select" style="padding:4px 6px">
+            ${[2, 4, 8, 16].map((d) => `<option value="${d}" ${d === initialDen ? 'selected' : ''}>${d}</option>`).join('')}
+          </select>
+        </div>
+        <div class="modal-footer" style="display:flex;justify-content:space-between;gap:8px">
+          ${existingId ? `<button type="button" id="modal-ts-del" class="studio-btn" style="border-color:var(--record);color:#ff8f8f">Eliminar</button>` : '<span></span>'}
+          <div style="display:flex;gap:8px">
+            <button type="button" id="modal-ts-cancel" class="studio-btn">Cancelar</button>
+            <button type="button" id="modal-ts-ok" class="studio-btn accent">Aplicar</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const numEl = modalRoot.querySelector('#modal-ts-num');
+    const denEl = modalRoot.querySelector('#modal-ts-den');
+    modalRoot.querySelectorAll('.ts-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [n, d] = btn.dataset.ts.split('/').map(Number);
+        numEl.value = n;
+        denEl.value = d;
+        modalRoot.querySelectorAll('.ts-preset-btn').forEach((b) => b.classList.remove('accent'));
+        btn.classList.add('accent');
+      });
+    });
+
+    const close = () => {
+      modalRoot.classList.add('hidden');
+      modalRoot.innerHTML = '';
+    };
+    modalRoot.querySelector('#modal-ts-cancel').addEventListener('click', close);
+    modalRoot.querySelector('#modal-ts-del')?.addEventListener('click', () => {
+      store.removeTimeSigEvent(existingId);
+      close();
+      onToast('Cambio de compás eliminado');
+    });
+    modalRoot.querySelector('#modal-ts-ok').addEventListener('click', () => {
+      const n = Math.max(1, Math.min(16, Math.round(Number(numEl.value) || 4)));
+      const d = Math.max(1, Math.min(16, Math.round(Number(denEl.value) || 4)));
+      store.addTimeSigEvent(snappedBeat, n, d);
+      close();
+      onToast(`Compás ${n}/${d} aplicado desde el compás ${barInfo.bar}`);
+    });
+    modalRoot.addEventListener('click', (e) => {
+      if (e.target === modalRoot) close();
+    }, { once: true });
+  }
+
   function renderRuler() {
     const pxBeat = store.state.zoomPxPerBeat;
-    const num = store.state.timeSigNum;
+    const bars = store.getBars(store.state.totalBars);
     const width = beatToPx(totalBeats());
     canvasWrapEl.style.width = `${width}px`;
 
@@ -294,9 +431,11 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
           const onMove = (ev) => {
             const db = (ev.clientX - startX) / pxBeat;
             if (edge === 'left') {
-              store.state.loopStartBeat = Math.max(0, Math.min(origEnd - num, Math.round((origStart + db) / num) * num));
+              const snapped = store.snapToBarStart(origStart + db);
+              store.state.loopStartBeat = Math.max(0, Math.min(origEnd - 1, snapped));
             } else {
-              store.state.loopEndBeat = Math.max(origStart + num, Math.round((origEnd + db) / num) * num);
+              const snapped = store.snapToBarStart(origEnd + db);
+              store.state.loopEndBeat = Math.max(origStart + 1, snapped);
             }
             renderRuler();
           };
@@ -313,20 +452,42 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
       rulerEl.appendChild(loopEl);
     }
 
-    for (let bar = 0; bar < store.state.totalBars; bar++) {
-      const x = beatToPx(bar * num);
+    const tsEvents = store.getSortedTimeSigEvents();
+
+    for (const bar of bars) {
+      const x = beatToPx(bar.startBeat);
       const tick = document.createElement('div');
       tick.className = 'tl-bar-mark';
       tick.style.left = `${x}px`;
-      tick.innerHTML = `<span>${bar + 1}</span>`;
+      tick.innerHTML = `<span>${bar.barIndex + 1}</span>`;
       rulerEl.appendChild(tick);
 
-      for (let b = 1; b < num; b++) {
+      for (let b = 1; b < bar.num; b++) {
         const sub = document.createElement('div');
         sub.className = 'tl-beat-mark';
-        sub.style.left = `${beatToPx(bar * num + b)}px`;
+        sub.style.left = `${beatToPx(bar.startBeat + b)}px`;
         rulerEl.appendChild(sub);
       }
+    }
+
+    // Time signature badges on ruler (beat 0 + every timeSigEvent)
+    const tsMarkers = [
+      { id: null, beat: 0, num: store.state.timeSigNum || 4, den: store.state.timeSigDen || 4 },
+      ...tsEvents
+    ];
+    for (const ts of tsMarkers) {
+      const badge = document.createElement('button');
+      badge.type = 'button';
+      badge.className = `tl-ts-badge ${ts.id ? 'custom' : ''}`;
+      badge.style.left = `${beatToPx(ts.beat) + 18}px`;
+      badge.textContent = `${ts.num}/${ts.den}`;
+      badge.title = ts.id ? `Compás ${ts.num}/${ts.den} (clic para editar o eliminar)` : `Compás inicial ${ts.num}/${ts.den} (clic para editar)`;
+      badge.addEventListener('pointerdown', (e) => e.stopPropagation());
+      badge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openTimeSigModal(ts.beat, ts.num, ts.den, ts.id);
+      });
+      rulerEl.appendChild(badge);
     }
   }
 
@@ -496,43 +657,143 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
     window.addEventListener('pointerup', onUp);
   });
 
+  function bpmToPct(bpm) {
+    return ((Math.max(40, Math.min(240, bpm)) - 40) / 200) * 72 + 14; // 14%..86% from bottom
+  }
+
   function renderTempoRow() {
-    const bpm = Math.max(40, Math.min(240, Number(store.state.bpm) || 120));
-    const pct = ((bpm - 40) / 200) * 70 + 15; // 15%..85% from bottom
+    const curBpm = store.getBpmAtBeat(store.state.playheadBeat);
+    const curTs = store.getTimeSigAtBeat(store.state.playheadBeat);
     tempoHeaderEl.innerHTML = `
       <span class="tl-mr-lbl">▾ Tempo</span>
       <div class="tl-mr-btns">
-        <span id="tl-tempo-val" class="tl-tempo-val" title="Arrastra en la pista de Tempo para ajustar BPM">${bpm} BPM</span>
+        <span id="tl-tempo-val" class="tl-tempo-val" title="Tempo actual en el cursor">${curBpm} · ${curTs.num}/${curTs.den}</span>
+        <button type="button" id="btn-add-tempo" class="tl-mr-btn" title="Añadir cambio de BPM en el cursor">+BPM</button>
+        <button type="button" id="btn-add-timesig" class="tl-mr-btn" title="Cambiar medida de compás en el compás actual">+Comp</button>
         <button type="button" id="btn-hide-tempo" class="tl-mr-btn" title="Ocultar pista de Tempo">×</button>
       </div>
     `;
+    tempoHeaderEl.querySelector('#btn-add-tempo')?.addEventListener('click', () => {
+      const b = store.snapBeat(store.state.playheadBeat);
+      openTempoModal(b, store.getBpmAtBeat(b));
+    });
+    tempoHeaderEl.querySelector('#btn-add-timesig')?.addEventListener('click', () => {
+      const b = store.snapToBarStart(store.state.playheadBeat);
+      const ts = store.getTimeSigAtBeat(b);
+      openTimeSigModal(b, ts.num, ts.den);
+    });
     tempoHeaderEl.querySelector('#btn-hide-tempo')?.addEventListener('click', () => {
       showTempoLane = false;
       syncGlobalLanesVisibility();
     });
+
+    const maxBeat = totalBeats();
+    const totalW = Math.max(100, beatToPx(maxBeat));
+    const events = store.getSortedTempoEvents();
+    const baseBpm = Math.max(40, Math.min(240, Number(store.state.bpm) || 120));
+    const points = [{ id: null, beat: 0, bpm: baseBpm }, ...events];
+
+    // Build stepped SVG polyline (viewBox height = 100, width = totalW)
+    const svgCoords = [];
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      const x = beatToPx(p.beat);
+      const y = 100 - bpmToPct(p.bpm);
+      if (i > 0) {
+        const prevY = 100 - bpmToPct(points[i - 1].bpm);
+        svgCoords.push(`${x.toFixed(1)},${prevY.toFixed(1)}`);
+      }
+      svgCoords.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    const lastY = 100 - bpmToPct(points[points.length - 1].bpm);
+    svgCoords.push(`${totalW.toFixed(1)},${lastY.toFixed(1)}`);
+
+    const tsEvents = store.getSortedTimeSigEvents();
+
     tempoLaneEl.innerHTML = `
-      <div class="tl-tempo-line" style="bottom:${pct.toFixed(1)}%"></div>
-      <span class="tl-tempo-badge" style="bottom:calc(${pct.toFixed(1)}% + 2px)">${bpm}</span>
+      <svg class="tl-tempo-svg" viewBox="0 0 ${totalW} 100" preserveAspectRatio="none">
+        <polyline fill="none" stroke="#2bb5a3" stroke-width="2" vector-effect="non-scaling-stroke" points="${svgCoords.join(' ')}" />
+      </svg>
+      ${tsEvents.map((ts) => `
+        <button type="button" class="tl-ts-flag" data-ts-id="${ts.id}" style="left:${beatToPx(ts.beat)}px" title="Compás ${ts.num}/${ts.den} (clic para editar)">${ts.num}/${ts.den}</button>
+      `).join('')}
+      ${points.map((p) => {
+        const pct = bpmToPct(p.bpm);
+        const x = beatToPx(p.beat);
+        return `
+          <div class="tl-tempo-node ${p.id ? '' : 'base'}" data-tempo-id="${p.id || 'base'}" style="left:${x}px;bottom:${pct.toFixed(1)}%" title="${p.bpm} BPM (arrastra para ajustar · doble clic para editar/eliminar)">
+            <span class="tl-tempo-dot"></span>
+            <span class="tl-tempo-badge">${p.bpm}</span>
+          </div>
+        `;
+      }).join('')}
     `;
+
+    tempoLaneEl.querySelectorAll('.tl-ts-flag').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const ts = tsEvents.find((x) => x.id === btn.dataset.tsId);
+        if (ts) openTimeSigModal(ts.beat, ts.num, ts.den, ts.id);
+      });
+    });
+
+    tempoLaneEl.querySelectorAll('.tl-tempo-node').forEach((nodeEl) => {
+      const id = nodeEl.dataset.tempoId;
+      nodeEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        const rect = tempoLaneEl.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let moved = false;
+        if (id !== 'base') store.pushSnapshot();
+
+        const onMove = (ev) => {
+          if (Math.abs(ev.clientX - startX) > 3 || Math.abs(ev.clientY - startY) > 3) moved = true;
+          const frac = 1 - Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+          const nextBpm = Math.max(40, Math.min(240, Math.round(40 + frac * 200)));
+          if (id === 'base') {
+            store.state.bpm = nextBpm;
+          } else {
+            const laneRect = tempoLaneEl.getBoundingClientRect();
+            const nextBeat = Math.max(0.25, store.snapBeat(pxToBeat(ev.clientX - laneRect.left)));
+            const evObj = store.state.tempoEvents.find((x) => x.id === id);
+            if (evObj) {
+              evObj.bpm = nextBpm;
+              evObj.beat = nextBeat;
+            }
+          }
+          renderTempoRow();
+          store.emit('transportChanged');
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          if (!moved) {
+            const cur = id === 'base'
+              ? { beat: 0, bpm: store.state.bpm, id: null }
+              : store.state.tempoEvents.find((x) => x.id === id);
+            if (cur) openTempoModal(cur.beat, cur.bpm, cur.id);
+          } else {
+            store.state.tempoEvents.sort((a, b) => a.beat - b.beat);
+            renderTempoRow();
+            store.emit('transportChanged');
+          }
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    });
   }
 
-  tempoLaneEl.addEventListener('pointerdown', (e) => {
+  tempoLaneEl.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.tl-tempo-node, .tl-ts-flag')) return;
     const rect = tempoLaneEl.getBoundingClientRect();
-    const updateFromY = (clientY) => {
-      const frac = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-      const nextBpm = Math.max(40, Math.min(240, Math.round(40 + frac * 200)));
-      store.state.bpm = nextBpm;
-      renderTempoRow();
-    };
-    updateFromY(e.clientY);
-    const onMove = (ev) => updateFromY(ev.clientY);
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      store.emit('transportChanged');
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    const beat = store.snapBeat(pxToBeat(e.clientX - rect.left));
+    const frac = 1 - Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const nextBpm = Math.max(40, Math.min(240, Math.round(40 + frac * 200)));
+    store.addTempoEvent(beat, nextBpm);
+    onToast(`Tempo ${nextBpm} BPM añadido`);
   });
 
   function renderVideoRow() {
@@ -920,6 +1181,12 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
 
   function updatePlayheadPos(beat) {
     playheadEl.style.transform = `translateX(${beatToPx(beat)}px)`;
+    const tv = tempoHeaderEl.querySelector('#tl-tempo-val');
+    if (tv) {
+      const b = store.getBpmAtBeat(beat);
+      const ts = store.getTimeSigAtBeat(beat);
+      tv.textContent = `${b} · ${ts.num}/${ts.den}`;
+    }
   }
 
   function renderTimeline() {

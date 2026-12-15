@@ -94,8 +94,11 @@ export function createStarterProject() {
     selectedClipId: pianoClipId,
     activeBottomTab: null,
     inspectorOpen: false,
+    rightBrowserOpen: typeof window !== 'undefined' ? window.innerWidth >= 900 : true,
     markers: [],
     regions: [],
+    tempoEvents: [],
+    timeSigEvents: [],
     pianoRollScaleRoot: 0,
     pianoRollScaleType: 'major',
     octaveOffset: 4, // C4 default for PC keyboard
@@ -308,7 +311,9 @@ class StudioStore {
       regions: this.state.regions,
       bpm: this.state.bpm,
       timeSigNum: this.state.timeSigNum,
-      timeSigDen: this.state.timeSigDen
+      timeSigDen: this.state.timeSigDen,
+      tempoEvents: this.state.tempoEvents,
+      timeSigEvents: this.state.timeSigEvents
     });
     this.history.push(snap);
     if (this.history.length > 40) this.history.shift();
@@ -323,7 +328,9 @@ class StudioStore {
       regions: this.state.regions,
       bpm: this.state.bpm,
       timeSigNum: this.state.timeSigNum,
-      timeSigDen: this.state.timeSigDen
+      timeSigDen: this.state.timeSigDen,
+      tempoEvents: this.state.tempoEvents,
+      timeSigEvents: this.state.timeSigEvents
     });
     this.future.push(cur);
     const prev = JSON.parse(this.history.pop());
@@ -333,6 +340,8 @@ class StudioStore {
     this.state.bpm = prev.bpm;
     this.state.timeSigNum = prev.timeSigNum;
     this.state.timeSigDen = prev.timeSigDen;
+    this.state.tempoEvents = prev.tempoEvents || [];
+    this.state.timeSigEvents = prev.timeSigEvents || [];
     this.emit('tracksChanged');
     this.emit('transportChanged');
     return true;
@@ -346,7 +355,9 @@ class StudioStore {
       regions: this.state.regions,
       bpm: this.state.bpm,
       timeSigNum: this.state.timeSigNum,
-      timeSigDen: this.state.timeSigDen
+      timeSigDen: this.state.timeSigDen,
+      tempoEvents: this.state.tempoEvents,
+      timeSigEvents: this.state.timeSigEvents
     });
     this.history.push(cur);
     const next = JSON.parse(this.future.pop());
@@ -356,6 +367,8 @@ class StudioStore {
     this.state.bpm = next.bpm;
     this.state.timeSigNum = next.timeSigNum;
     this.state.timeSigDen = next.timeSigDen;
+    this.state.tempoEvents = next.tempoEvents || [];
+    this.state.timeSigEvents = next.timeSigEvents || [];
     this.emit('tracksChanged');
     this.emit('transportChanged');
     return true;
@@ -606,6 +619,15 @@ class StudioStore {
     this.setInspectorOpen(!this.state.inspectorOpen);
   }
 
+  setRightBrowserOpen(open) {
+    this.state.rightBrowserOpen = Boolean(open);
+    this.emit('rightBrowserChanged', this.state.rightBrowserOpen);
+  }
+
+  toggleRightBrowser() {
+    this.setRightBrowserOpen(!this.state.rightBrowserOpen);
+  }
+
   setPlayhead(beat) {
     this.state.playheadBeat = Math.max(0, beat);
     this.emit('playhead', this.state.playheadBeat);
@@ -655,6 +677,251 @@ class StudioStore {
   removeRegion(id) {
     this.pushSnapshot();
     this.state.regions = this.state.regions.filter((r) => r.id !== id);
+    this.emit('tracksChanged');
+  }
+
+  // ---------- Tempo & Time Signature Maps ----------
+
+  getSortedTempoEvents() {
+    return [...(this.state.tempoEvents || [])]
+      .filter((e) => Number.isFinite(e.beat) && Number.isFinite(e.bpm))
+      .sort((a, b) => a.beat - b.beat);
+  }
+
+  getBpmAtBeat(beat = 0) {
+    let bpm = Math.max(40, Math.min(240, Number(this.state.bpm) || 120));
+    const events = this.getSortedTempoEvents();
+    for (const ev of events) {
+      if (ev.beat <= beat + 1e-6) {
+        bpm = Math.max(40, Math.min(240, Number(ev.bpm) || bpm));
+      } else {
+        break;
+      }
+    }
+    return bpm;
+  }
+
+  beatToSeconds(beat) {
+    const target = Math.max(0, Number(beat) || 0);
+    if (target === 0) return 0;
+    const events = this.getSortedTempoEvents();
+    let curBeat = 0;
+    let curBpm = Math.max(40, Math.min(240, Number(this.state.bpm) || 120));
+    let totalSec = 0;
+
+    for (const ev of events) {
+      const evBeat = Math.max(0, ev.beat);
+      if (evBeat >= target) break;
+      if (evBeat > curBeat) {
+        totalSec += (evBeat - curBeat) * (60 / curBpm);
+        curBeat = evBeat;
+      }
+      curBpm = Math.max(40, Math.min(240, Number(ev.bpm) || curBpm));
+    }
+    if (target > curBeat) {
+      totalSec += (target - curBeat) * (60 / curBpm);
+    }
+    return totalSec;
+  }
+
+  secondsToBeat(sec) {
+    const targetSec = Math.max(0, Number(sec) || 0);
+    if (targetSec === 0) return 0;
+    const events = this.getSortedTempoEvents();
+    let curBeat = 0;
+    let curBpm = Math.max(40, Math.min(240, Number(this.state.bpm) || 120));
+    let accSec = 0;
+
+    for (const ev of events) {
+      const evBeat = Math.max(0, ev.beat);
+      if (evBeat > curBeat) {
+        const segSec = (evBeat - curBeat) * (60 / curBpm);
+        if (accSec + segSec >= targetSec) {
+          return curBeat + ((targetSec - accSec) * curBpm) / 60;
+        }
+        accSec += segSec;
+        curBeat = evBeat;
+      }
+      curBpm = Math.max(40, Math.min(240, Number(ev.bpm) || curBpm));
+    }
+    return curBeat + ((targetSec - accSec) * curBpm) / 60;
+  }
+
+  getSortedTimeSigEvents() {
+    return [...(this.state.timeSigEvents || [])]
+      .filter((e) => Number.isFinite(e.beat) && Number.isFinite(e.num) && Number.isFinite(e.den))
+      .sort((a, b) => a.beat - b.beat);
+  }
+
+  getTimeSigAtBeat(beat = 0) {
+    let num = Math.max(1, Math.min(16, Number(this.state.timeSigNum) || 4));
+    let den = Math.max(1, Math.min(16, Number(this.state.timeSigDen) || 4));
+    const events = this.getSortedTimeSigEvents();
+    for (const ev of events) {
+      if (ev.beat <= beat + 1e-6) {
+        num = Math.max(1, Math.min(16, Number(ev.num) || num));
+        den = Math.max(1, Math.min(16, Number(ev.den) || den));
+      } else {
+        break;
+      }
+    }
+    return { num, den };
+  }
+
+  getBars(totalBars = null) {
+    const count = Math.max(1, totalBars ?? this.state.totalBars ?? 32);
+    const bars = [];
+    let curBeat = 0;
+    for (let i = 0; i < count; i++) {
+      const ts = this.getTimeSigAtBeat(curBeat);
+      bars.push({
+        barIndex: i,
+        startBeat: curBeat,
+        lengthBeats: ts.num,
+        num: ts.num,
+        den: ts.den
+      });
+      curBeat += ts.num;
+    }
+    return bars;
+  }
+
+  getBarsUpToBeat(targetBeat) {
+    const safeTarget = Math.max(4, Number(targetBeat) || 0);
+    const bars = [];
+    let curBeat = 0;
+    let i = 0;
+    while (curBeat <= safeTarget && i < 2000) {
+      const ts = this.getTimeSigAtBeat(curBeat);
+      bars.push({
+        barIndex: i,
+        startBeat: curBeat,
+        lengthBeats: ts.num,
+        num: ts.num,
+        den: ts.den
+      });
+      curBeat += ts.num;
+      i++;
+    }
+    return bars;
+  }
+
+  getTotalBeats() {
+    const bars = this.getBars(this.state.totalBars);
+    const last = bars[bars.length - 1];
+    return last ? last.startBeat + last.lengthBeats : 128;
+  }
+
+  snapToBarStart(beat) {
+    const safe = Math.max(0, Number(beat) || 0);
+    const bars = this.getBarsUpToBeat(safe + 16);
+    let best = 0;
+    let bestDist = Infinity;
+    for (const b of bars) {
+      const d = Math.abs(b.startBeat - safe);
+      if (d < bestDist) {
+        bestDist = d;
+        best = b.startBeat;
+      }
+    }
+    return best;
+  }
+
+  beatToBarBeatTick(beat) {
+    const safe = Math.max(0, Number(beat) || 0);
+    const bars = this.getBarsUpToBeat(safe + 16);
+    let active = bars[0] || { barIndex: 0, startBeat: 0, lengthBeats: 4, num: 4, den: 4 };
+    for (const b of bars) {
+      if (b.startBeat <= safe + 1e-6) active = b;
+      else break;
+    }
+    const offset = Math.max(0, safe - active.startBeat);
+    const beatInBar = Math.floor(offset) + 1;
+    const tick = Math.floor((offset - Math.floor(offset)) * 480);
+    return {
+      bar: active.barIndex + 1,
+      beatInBar,
+      tick,
+      num: active.num,
+      den: active.den
+    };
+  }
+
+  addTempoEvent(beat, bpm) {
+    this.pushSnapshot();
+    const b = Math.max(0, Math.round(beat * 4) / 4);
+    const clampedBpm = Math.max(40, Math.min(240, Math.round(Number(bpm) || 120)));
+    if (b <= 0.01) {
+      this.state.bpm = clampedBpm;
+      this.emit('transportChanged');
+      this.emit('tracksChanged');
+      return null;
+    }
+    const existing = this.state.tempoEvents.find((e) => Math.abs(e.beat - b) < 0.05);
+    if (existing) {
+      existing.bpm = clampedBpm;
+      this.emit('transportChanged');
+      this.emit('tracksChanged');
+      return existing;
+    }
+    const ev = { id: nextId('tmp'), beat: b, bpm: clampedBpm };
+    this.state.tempoEvents.push(ev);
+    this.state.tempoEvents.sort((a, c) => a.beat - c.beat);
+    this.emit('transportChanged');
+    this.emit('tracksChanged');
+    return ev;
+  }
+
+  updateTempoEvent(id, patch, pushHist = false) {
+    const ev = this.state.tempoEvents.find((e) => e.id === id);
+    if (!ev) return;
+    if (pushHist) this.pushSnapshot();
+    if (patch.beat !== undefined) ev.beat = Math.max(0.25, Math.round(patch.beat * 4) / 4);
+    if (patch.bpm !== undefined) ev.bpm = Math.max(40, Math.min(240, Math.round(Number(patch.bpm) || 120)));
+    this.state.tempoEvents.sort((a, b) => a.beat - b.beat);
+    this.emit('transportChanged');
+    this.emit('tracksChanged');
+  }
+
+  removeTempoEvent(id) {
+    this.pushSnapshot();
+    this.state.tempoEvents = this.state.tempoEvents.filter((e) => e.id !== id);
+    this.emit('transportChanged');
+    this.emit('tracksChanged');
+  }
+
+  addTimeSigEvent(beat, num, den) {
+    this.pushSnapshot();
+    const b = this.snapToBarStart(beat);
+    const safeNum = Math.max(1, Math.min(16, Math.round(Number(num) || 4)));
+    const safeDen = Math.max(1, Math.min(16, Math.round(Number(den) || 4)));
+    if (b <= 0.01) {
+      this.state.timeSigNum = safeNum;
+      this.state.timeSigDen = safeDen;
+      this.emit('transportChanged');
+      this.emit('tracksChanged');
+      return null;
+    }
+    const existing = this.state.timeSigEvents.find((e) => Math.abs(e.beat - b) < 0.05);
+    if (existing) {
+      existing.num = safeNum;
+      existing.den = safeDen;
+      this.emit('transportChanged');
+      this.emit('tracksChanged');
+      return existing;
+    }
+    const ev = { id: nextId('tsg'), beat: b, num: safeNum, den: safeDen };
+    this.state.timeSigEvents.push(ev);
+    this.state.timeSigEvents.sort((a, c) => a.beat - c.beat);
+    this.emit('transportChanged');
+    this.emit('tracksChanged');
+    return ev;
+  }
+
+  removeTimeSigEvent(id) {
+    this.pushSnapshot();
+    this.state.timeSigEvents = this.state.timeSigEvents.filter((e) => e.id !== id);
+    this.emit('transportChanged');
     this.emit('tracksChanged');
   }
 }
