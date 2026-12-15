@@ -94,6 +94,8 @@ export function createStarterProject() {
     selectedClipId: pianoClipId,
     activeBottomTab: null,
     inspectorOpen: false,
+    markers: [],
+    regions: [],
     pianoRollScaleRoot: 0,
     pianoRollScaleType: 'major',
     octaveOffset: 4, // C4 default for PC keyboard
@@ -302,6 +304,8 @@ class StudioStore {
   pushSnapshot() {
     const snap = JSON.stringify({
       tracks: this.state.tracks,
+      markers: this.state.markers,
+      regions: this.state.regions,
       bpm: this.state.bpm,
       timeSigNum: this.state.timeSigNum,
       timeSigDen: this.state.timeSigDen
@@ -315,6 +319,8 @@ class StudioStore {
     if (!this.history.length) return false;
     const cur = JSON.stringify({
       tracks: this.state.tracks,
+      markers: this.state.markers,
+      regions: this.state.regions,
       bpm: this.state.bpm,
       timeSigNum: this.state.timeSigNum,
       timeSigDen: this.state.timeSigDen
@@ -322,6 +328,8 @@ class StudioStore {
     this.future.push(cur);
     const prev = JSON.parse(this.history.pop());
     this.state.tracks = prev.tracks;
+    this.state.markers = prev.markers || [];
+    this.state.regions = prev.regions || [];
     this.state.bpm = prev.bpm;
     this.state.timeSigNum = prev.timeSigNum;
     this.state.timeSigDen = prev.timeSigDen;
@@ -334,6 +342,8 @@ class StudioStore {
     if (!this.future.length) return false;
     const cur = JSON.stringify({
       tracks: this.state.tracks,
+      markers: this.state.markers,
+      regions: this.state.regions,
       bpm: this.state.bpm,
       timeSigNum: this.state.timeSigNum,
       timeSigDen: this.state.timeSigDen
@@ -341,6 +351,8 @@ class StudioStore {
     this.history.push(cur);
     const next = JSON.parse(this.future.pop());
     this.state.tracks = next.tracks;
+    this.state.markers = next.markers || [];
+    this.state.regions = next.regions || [];
     this.state.bpm = next.bpm;
     this.state.timeSigNum = next.timeSigNum;
     this.state.timeSigDen = next.timeSigDen;
@@ -603,6 +615,47 @@ class StudioStore {
     if (!this.state.snapDiv || this.state.snapDiv <= 0) return Math.max(0, beat);
     const step = 1 / this.state.snapDiv;
     return Math.max(0, Math.round(beat / step) * step);
+  }
+
+  addMarker(beat, name = null, color = '#e09a2b') {
+    this.pushSnapshot();
+    const marker = {
+      id: nextId('mrk'),
+      beat: Math.max(0, beat),
+      name: name || `M${this.state.markers.length + 1}`,
+      color
+    };
+    this.state.markers.push(marker);
+    this.emit('tracksChanged');
+    return marker;
+  }
+
+  removeMarker(id) {
+    this.pushSnapshot();
+    this.state.markers = this.state.markers.filter((m) => m.id !== id);
+    this.emit('tracksChanged');
+  }
+
+  addRegion(startBeat, endBeat, name = null, color = '#2bb5a3') {
+    const s = Math.max(0, Math.min(startBeat, endBeat));
+    const e = Math.max(s + 0.5, Math.max(startBeat, endBeat));
+    this.pushSnapshot();
+    const region = {
+      id: nextId('reg'),
+      startBeat: s,
+      endBeat: e,
+      name: name || `Región ${this.state.regions.length + 1}`,
+      color
+    };
+    this.state.regions.push(region);
+    this.emit('tracksChanged');
+    return region;
+  }
+
+  removeRegion(id) {
+    this.pushSnapshot();
+    this.state.regions = this.state.regions.filter((r) => r.id !== id);
+    this.emit('tracksChanged');
   }
 }
 

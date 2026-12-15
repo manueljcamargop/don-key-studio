@@ -12,6 +12,7 @@ const TL_ICONS = {
   movie: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 3v10M11 3v10M2 6.5h3M2 9.5h3M11 6.5h3M11 9.5h3"/></svg>`,
   undo: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6H10a3.5 3.5 0 1 1 0 7H7"/><path d="M6.5 3.5L4 6l2.5 2.5"/></svg>`,
   redo: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 6H6a3.5 3.5 0 1 0 0 7h3"/><path d="M9.5 3.5L12 6l-2.5 2.5"/></svg>`,
+  snap: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3v5.5a3.5 3.5 0 0 0 7 0V3M3.2 3h2.6M10.2 3h2.6"/></svg>`,
   eye: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>`
 };
 
@@ -29,7 +30,7 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
       <button id="btn-tl-undo" class="tl-md-pill" title="Deshacer (Ctrl+Z)">${TL_ICONS.undo}<span>Deshacer</span></button>
       <button id="btn-tl-redo" class="tl-md-pill" title="Rehacer (Ctrl+Y)">${TL_ICONS.redo}<span>Rehacer</span></button>
       <div class="tl-md-sep"></div>
-      <button id="btn-snap-toggle" class="tl-md-snap-badge active" title="Imán / Ajuste a cuadrícula (S)">M</button>
+      <button id="btn-snap-toggle" class="tl-md-snap-badge active" title="Imán / Ajuste a cuadrícula (S)">${TL_ICONS.snap}</button>
       <select id="snap-select" class="tl-md-select" title="Modo de cuadrícula">
         <option value="4" selected>Inteligente</option>
         <option value="1">1/4</option>
@@ -53,13 +54,24 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   containerEl.innerHTML = `
     <div class="tl-split">
       <div class="tl-headers-col">
-        <div class="tl-ruler-corner">PISTAS</div>
+        <div class="tl-ruler-corner">
+          <span>PISTAS</span>
+          <div class="tl-lane-toggles" role="group" aria-label="Mostrar u ocultar carriles">
+            <button type="button" id="tl-tog-mr" class="tl-lane-tog active" title="Mostrar/ocultar Regiones y Marcadores">R/M</button>
+            <button type="button" id="tl-tog-tempo" class="tl-lane-tog active" title="Mostrar/ocultar Tempo">T</button>
+            <button type="button" id="tl-tog-video" class="tl-lane-tog active" title="Mostrar/ocultar Video">V</button>
+          </div>
+        </div>
+        <div id="tl-markers-header" class="tl-markers-header"></div>
+        <div id="tl-tempo-header" class="tl-tempo-header"></div>
         <div id="tl-video-header" class="tl-track-header video-header"></div>
         <div id="tl-track-headers" class="tl-track-headers"></div>
       </div>
       <div id="tl-lanes-scroll" class="tl-lanes-scroll">
         <div id="tl-canvas-wrap" class="tl-canvas-wrap">
           <div id="tl-ruler" class="tl-ruler"></div>
+          <div id="tl-markers-lane" class="tl-markers-lane"></div>
+          <div id="tl-tempo-lane" class="tl-tempo-lane"></div>
           <div id="tl-video-lane" class="tl-video-lane"></div>
           <div id="tl-tracks-lanes" class="tl-tracks-lanes"></div>
           <div id="tl-playhead" class="tl-playhead"><div class="tl-playhead-head"></div></div>
@@ -70,6 +82,10 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
     <input id="tl-audio-file-input" type="file" accept="audio/wav,audio/mpeg,audio/ogg,.wav,.mp3,.ogg" hidden />
   `;
 
+  const markersHeaderEl = containerEl.querySelector('#tl-markers-header');
+  const markersLaneEl = containerEl.querySelector('#tl-markers-lane');
+  const tempoHeaderEl = containerEl.querySelector('#tl-tempo-header');
+  const tempoLaneEl = containerEl.querySelector('#tl-tempo-lane');
   const videoHeaderEl = containerEl.querySelector('#tl-video-header');
   const headersEl = containerEl.querySelector('#tl-track-headers');
   const lanesScrollEl = containerEl.querySelector('#tl-lanes-scroll');
@@ -82,6 +98,38 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   const audioFileInput = containerEl.querySelector('#tl-audio-file-input');
 
   let pendingAudioTrackId = null;
+  let showMarkersLane = true;
+  let showTempoLane = true;
+  let showVideoLane = true;
+
+  const togMrBtn = containerEl.querySelector('#tl-tog-mr');
+  const togTempoBtn = containerEl.querySelector('#tl-tog-tempo');
+  const togVideoBtn = containerEl.querySelector('#tl-tog-video');
+
+  function syncGlobalLanesVisibility() {
+    markersHeaderEl.classList.toggle('hidden', !showMarkersLane);
+    markersLaneEl.classList.toggle('hidden', !showMarkersLane);
+    tempoHeaderEl.classList.toggle('hidden', !showTempoLane);
+    tempoLaneEl.classList.toggle('hidden', !showTempoLane);
+    videoHeaderEl.classList.toggle('hidden', !showVideoLane);
+    videoLaneEl.classList.toggle('hidden', !showVideoLane);
+    togMrBtn.classList.toggle('active', showMarkersLane);
+    togTempoBtn.classList.toggle('active', showTempoLane);
+    togVideoBtn.classList.toggle('active', showVideoLane);
+  }
+
+  togMrBtn.addEventListener('click', () => {
+    showMarkersLane = !showMarkersLane;
+    syncGlobalLanesVisibility();
+  });
+  togTempoBtn.addEventListener('click', () => {
+    showTempoLane = !showTempoLane;
+    syncGlobalLanesVisibility();
+  });
+  togVideoBtn.addEventListener('click', () => {
+    showVideoLane = !showVideoLane;
+    syncGlobalLanesVisibility();
+  });
 
   // Sync vertical scrolling between track headers & lanes
   lanesScrollEl.addEventListener('scroll', () => {
@@ -295,6 +343,193 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  function renderMarkersAndRegions() {
+    const s = store.state;
+    markersHeaderEl.innerHTML = `
+      <div class="tl-mr-row">
+        <span class="tl-mr-lbl">▾ Regiones</span>
+        <div class="tl-mr-btns">
+          <button type="button" id="btn-add-region" class="tl-mr-btn" title="Añadir región en el cursor">+</button>
+          <button type="button" id="btn-hide-mr" class="tl-mr-btn" title="Ocultar Regiones y Marcadores">×</button>
+        </div>
+      </div>
+      <div class="tl-mr-row">
+        <span class="tl-mr-lbl">▾ Marcadores</span>
+        <div class="tl-mr-btns">
+          <button type="button" id="btn-add-marker" class="tl-mr-btn" title="Añadir marcador en el cursor">+</button>
+          <button type="button" id="btn-clear-markers" class="tl-mr-btn" title="Limpiar marcadores">⌫</button>
+        </div>
+      </div>
+    `;
+
+    markersHeaderEl.querySelector('#btn-add-region')?.addEventListener('click', () => {
+      const start = store.snapBeat(s.playheadBeat);
+      const len = s.timeSigNum || 4;
+      const reg = store.addRegion(start, start + len);
+      onToast(`Región "${reg.name}" añadida`);
+    });
+    markersHeaderEl.querySelector('#btn-hide-mr')?.addEventListener('click', () => {
+      showMarkersLane = false;
+      syncGlobalLanesVisibility();
+    });
+    markersHeaderEl.querySelector('#btn-add-marker')?.addEventListener('click', () => {
+      const mrk = store.addMarker(store.snapBeat(s.playheadBeat));
+      onToast(`Marcador "${mrk.name}" añadido`);
+    });
+    markersHeaderEl.querySelector('#btn-clear-markers')?.addEventListener('click', () => {
+      if (!s.markers.length) return;
+      store.pushSnapshot();
+      s.markers = [];
+      store.emit('tracksChanged');
+    });
+
+    markersLaneEl.innerHTML = '';
+    if (!s.regions.length && !s.markers.length) {
+      markersLaneEl.innerHTML = `<div class="tl-mr-empty">Marcadores: doble clic para añadir uno · arrastra para crear una región</div>`;
+    }
+
+    for (const reg of s.regions) {
+      const el = document.createElement('div');
+      el.className = 'tl-region-pill';
+      el.style.left = `${beatToPx(reg.startBeat)}px`;
+      el.style.width = `${Math.max(18, beatToPx(reg.endBeat - reg.startBeat))}px`;
+      el.style.setProperty('--reg-color', reg.color || '#2bb5a3');
+      el.innerHTML = `<span>${reg.name}</span>`;
+      el.title = `${reg.name} (clic: ir · doble clic: renombrar · clic der.: borrar)`;
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        audioEngine.seek(reg.startBeat);
+      });
+      el.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const next = prompt('Nombre de la región:', reg.name);
+        if (next && next.trim()) {
+          reg.name = next.trim();
+          renderMarkersAndRegions();
+        }
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        store.removeRegion(reg.id);
+      });
+      markersLaneEl.appendChild(el);
+    }
+
+    for (const mrk of s.markers) {
+      const el = document.createElement('div');
+      el.className = 'tl-marker-flag';
+      el.style.left = `${beatToPx(mrk.beat)}px`;
+      el.style.setProperty('--mrk-color', mrk.color || '#e09a2b');
+      el.innerHTML = `<span>${mrk.name}</span>`;
+      el.title = `${mrk.name} (clic: ir · doble clic: renombrar · clic der.: borrar)`;
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        audioEngine.seek(mrk.beat);
+      });
+      el.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const next = prompt('Nombre del marcador:', mrk.name);
+        if (next && next.trim()) {
+          mrk.name = next.trim();
+          renderMarkersAndRegions();
+        }
+      });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        store.removeMarker(mrk.id);
+      });
+      markersLaneEl.appendChild(el);
+    }
+  }
+
+  // Double-click to add marker; drag horizontally to create a region
+  markersLaneEl.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.tl-region-pill, .tl-marker-flag')) return;
+    const rect = markersLaneEl.getBoundingClientRect();
+    const beat = store.snapBeat(pxToBeat(e.clientX - rect.left));
+    const mrk = store.addMarker(beat);
+    onToast(`Marcador "${mrk.name}" añadido`);
+  });
+
+  markersLaneEl.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 || e.target.closest('.tl-region-pill, .tl-marker-flag')) return;
+    const rect = markersLaneEl.getBoundingClientRect();
+    const startX = e.clientX - rect.left;
+    let preview = null;
+
+    const onMove = (ev) => {
+      const curX = ev.clientX - rect.left;
+      if (Math.abs(curX - startX) < 10) return;
+      if (!preview) {
+        preview = document.createElement('div');
+        preview.className = 'tl-region-pill preview';
+        markersLaneEl.appendChild(preview);
+      }
+      const x0 = Math.max(0, Math.min(startX, curX));
+      const x1 = Math.max(x0 + 8, Math.max(startX, curX));
+      preview.style.left = `${x0}px`;
+      preview.style.width = `${x1 - x0}px`;
+    };
+
+    const onUp = (ev) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (preview) {
+        preview.remove();
+        const curX = ev.clientX - rect.left;
+        const b0 = store.snapBeat(pxToBeat(Math.min(startX, curX)));
+        const b1 = store.snapBeat(pxToBeat(Math.max(startX, curX)));
+        const reg = store.addRegion(b0, Math.max(b0 + 1, b1));
+        onToast(`Región "${reg.name}" creada`);
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  function renderTempoRow() {
+    const bpm = Math.max(40, Math.min(240, Number(store.state.bpm) || 120));
+    const pct = ((bpm - 40) / 200) * 70 + 15; // 15%..85% from bottom
+    tempoHeaderEl.innerHTML = `
+      <span class="tl-mr-lbl">▾ Tempo</span>
+      <div class="tl-mr-btns">
+        <span id="tl-tempo-val" class="tl-tempo-val" title="Arrastra en la pista de Tempo para ajustar BPM">${bpm} BPM</span>
+        <button type="button" id="btn-hide-tempo" class="tl-mr-btn" title="Ocultar pista de Tempo">×</button>
+      </div>
+    `;
+    tempoHeaderEl.querySelector('#btn-hide-tempo')?.addEventListener('click', () => {
+      showTempoLane = false;
+      syncGlobalLanesVisibility();
+    });
+    tempoLaneEl.innerHTML = `
+      <div class="tl-tempo-line" style="bottom:${pct.toFixed(1)}%"></div>
+      <span class="tl-tempo-badge" style="bottom:calc(${pct.toFixed(1)}% + 2px)">${bpm}</span>
+    `;
+  }
+
+  tempoLaneEl.addEventListener('pointerdown', (e) => {
+    const rect = tempoLaneEl.getBoundingClientRect();
+    const updateFromY = (clientY) => {
+      const frac = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      const nextBpm = Math.max(40, Math.min(240, Math.round(40 + frac * 200)));
+      store.state.bpm = nextBpm;
+      renderTempoRow();
+    };
+    updateFromY(e.clientY);
+    const onMove = (ev) => updateFromY(ev.clientY);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      store.emit('transportChanged');
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -689,8 +924,11 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
 
   function renderTimeline() {
     renderRuler();
+    renderMarkersAndRegions();
+    renderTempoRow();
     renderVideoRow();
     renderTracks();
+    syncGlobalLanesVisibility();
     updatePlayheadPos(store.state.playheadBeat);
   }
 
@@ -702,6 +940,7 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   store.on('videoThumbsReady', renderVideoRow);
   store.on('transportChanged', () => {
     renderRuler();
+    renderTempoRow();
     renderVideoRow();
   });
   store.on('playhead', updatePlayheadPos);

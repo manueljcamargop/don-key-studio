@@ -7,6 +7,7 @@ const PR_ICONS = {
   pencil: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>`,
   knife: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2.5l-7 7-2 4 4-2 7-7-2-2z"/><path d="M3 13h10" stroke-dasharray="2 2"/></svg>`,
   lock: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`,
+  snap: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3v5.5a3.5 3.5 0 0 0 7 0V3M3.2 3h2.6M10.2 3h2.6"/></svg>`,
   trash: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M4.5 4.5l.7 8.5a1 1 0 0 0 1 .9h3.6a1 1 0 0 0 1-.9l.7-8.5"/></svg>`
 };
 
@@ -92,7 +93,7 @@ export function mountPianoRoll(container, { onToast }) {
             <button type="button" class="tl-md-btn ${activeTool === 'pencil' ? 'active' : ''}" data-pr-tool="pencil" title="Lápiz (dibujar notas)">${PR_ICONS.pencil}</button>
             <button type="button" class="tl-md-btn ${activeTool === 'knife' ? 'active' : ''}" data-pr-tool="knife" title="Cuchilla (dividir nota)">${PR_ICONS.knife}</button>
           </div>
-          <button type="button" id="pr-snap-toggle" class="tl-md-snap-badge ${snapEnabled ? 'active' : ''}" title="Snap a cuadrícula">M</button>
+          <button type="button" id="pr-snap-toggle" class="tl-md-snap-badge ${snapEnabled ? 'active' : ''}" title="Snap a cuadrícula">${PR_ICONS.snap}</button>
           <select id="pr-snap" class="tl-md-select" title="Subdivisión">
             <option value="4" ${prSnap === 4 ? 'selected' : ''}>Inteligente</option>
             <option value="1" ${prSnap === 1 ? 'selected' : ''}>1/4</option>

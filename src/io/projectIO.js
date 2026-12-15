@@ -64,6 +64,8 @@ export async function serializeProject() {
       muted: s.video.muted
     },
     tracks: s.tracks,
+    markers: s.markers,
+    regions: s.regions,
     audioAssets
   };
 }
@@ -112,6 +114,8 @@ export async function loadProjectFile(file, videoEngine = null) {
     s.loopEndBeat = parsed.loopEndBeat;
     if (parsed.masterVolume !== null) s.masterVolume = parsed.masterVolume;
     s.tracks = parsed.tracks;
+    s.markers = [];
+    s.regions = [];
     s.selectedTrackId = s.tracks[0]?.id || null;
     s.selectedClipId = s.tracks[0]?.clips?.[0]?.id || null;
     s.playheadBeat = 0;
@@ -150,6 +154,8 @@ export async function loadProjectFile(file, videoEngine = null) {
   s.masterVolume = data.masterVolume ?? 0.88;
   if (data.mjReverb) s.mjReverb = data.mjReverb;
   s.tracks = Array.isArray(data.tracks) ? data.tracks : [];
+  s.markers = Array.isArray(data.markers) ? data.markers : [];
+  s.regions = Array.isArray(data.regions) ? data.regions : [];
   s.selectedTrackId = s.tracks[0]?.id || null;
   s.selectedClipId = s.tracks[0]?.clips?.[0]?.id || null;
   s.playheadBeat = 0;

@@ -697,7 +697,8 @@ input[type="text"], input[type="search"], input[type="number"] {
   height: 26px;
   display: flex;
   align-items: center;
-  padding: 0 10px;
+  justify-content: space-between;
+  padding: 0 8px 0 10px;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -705,6 +706,35 @@ input[type="text"], input[type="search"], input[type="number"] {
   background: var(--header-bg);
   border-bottom: 1px solid var(--divider);
   flex-shrink: 0;
+}
+
+.tl-lane-toggles {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tl-lane-tog {
+  border: 1px solid #30323a;
+  background: #18191d;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+  letter-spacing: 0;
+}
+
+.tl-lane-tog:hover {
+  color: var(--text-strong);
+}
+
+.tl-lane-tog.active {
+  background: rgba(43, 181, 163, 0.2);
+  border-color: rgba(43, 181, 163, 0.6);
+  color: #7ee8d9;
 }
 
 .tl-track-headers {
@@ -894,6 +924,165 @@ input[type="text"], input[type="search"], input[type="number"] {
 
 .mission-pill:hover { color: var(--text-strong); border-color: var(--warn); }
 .mission-pill.active { background: #755417; border-color: var(--warn); color: #fff; }
+
+/* ---------- Regions & Markers Lane ---------- */
+.tl-markers-header {
+  height: 36px;
+  background: #202126;
+  border-bottom: 1px solid var(--divider);
+  padding: 2px 6px 2px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.tl-mr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: var(--text-dim);
+  line-height: 1;
+}
+
+.tl-mr-lbl {
+  font-weight: 600;
+}
+
+.tl-mr-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tl-mr-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1;
+  width: 15px;
+  height: 14px;
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.tl-mr-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-strong);
+}
+
+.tl-markers-lane {
+  position: relative;
+  height: 36px;
+  background: #191a1e;
+  border-bottom: 1px solid var(--divider);
+  overflow: hidden;
+  cursor: cell;
+}
+
+.tl-mr-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  font-size: 10px;
+  color: #666a75;
+  pointer-events: none;
+}
+
+.tl-region-pill {
+  position: absolute;
+  top: 2px;
+  height: 15px;
+  background: color-mix(in srgb, var(--reg-color, #2bb5a3) 34%, #1e2024);
+  border: 1px solid color-mix(in srgb, var(--reg-color, #2bb5a3) 80%, #fff);
+  border-radius: 3px;
+  padding: 0 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #eefaf8;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tl-region-pill.preview {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.tl-marker-flag {
+  position: absolute;
+  bottom: 2px;
+  height: 15px;
+  background: var(--mrk-color, #e09a2b);
+  color: #151412;
+  border-radius: 2px 4px 4px 2px;
+  padding: 0 5px;
+  font-size: 9px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: -1px 0 0 #fff;
+}
+
+/* ---------- Tempo Lane ---------- */
+.tl-tempo-header {
+  height: 24px;
+  background: #1d1e22;
+  border-bottom: 1px solid var(--divider);
+  padding: 0 8px 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.tl-tempo-val {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #7ee8d9;
+}
+
+.tl-tempo-lane {
+  position: relative;
+  height: 24px;
+  background: #17191c;
+  border-bottom: 1px solid var(--divider);
+  cursor: ns-resize;
+  overflow: hidden;
+}
+
+.tl-tempo-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #2bb5a3;
+  box-shadow: 0 0 6px rgba(43, 181, 163, 0.45);
+  pointer-events: none;
+}
+
+.tl-tempo-badge {
+  position: absolute;
+  left: 4px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #7ee8d9;
+  pointer-events: none;
+}
 
 /* ---------- Timeline Lanes ---------- */
 .tl-lanes-scroll {
@@ -1183,6 +1372,34 @@ input[type="text"], input[type="search"], input[type="number"] {
   color: var(--text-dim);
 }
 
+.insp-sec-toggle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.insp-sec-toggle:hover {
+  color: var(--text-strong);
+}
+
+.ms-btn.active-freeze {
+  background: rgba(90, 170, 240, 0.25);
+  border-color: var(--accent);
+  color: #a8d8ff;
+}
+
+.mx-md-slot-btn.active {
+  border-color: rgba(43, 181, 163, 0.55);
+  background: rgba(43, 181, 163, 0.16);
+  color: #7ee8d9;
+}
+
 .insp-input {
   width: 100%;
   background: #141518;
@@ -1346,9 +1563,12 @@ input[type="text"], input[type="search"], input[type="number"] {
 }
 
 .insp-seg-item {
-  font-size: 10px;
-  padding: 2px 8px;
+  border: none;
+  background: transparent;
+  font-size: 9.5px;
+  padding: 2px 5px;
   color: var(--text-dim);
+  cursor: pointer;
 }
 
 .insp-seg-item.active {
