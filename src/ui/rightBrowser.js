@@ -25,19 +25,13 @@ const UPCOMING_FX = [
 export function mountRightBrowser(container, { onToast }) {
   let activeTab = 'instrumentos';
   let searchQuery = '';
-  let collapsed = false;
   const openFamilies = new Set([0]); // First family open by default
 
   function render() {
-    container.classList.toggle('collapsed', collapsed);
-    if (collapsed) {
-      container.innerHTML = `
-        <button type="button" id="rb-expand" class="rb-expand-btn" title="Mostrar panel derecho">◂</button>
-      `;
-      container.querySelector('#rb-expand')?.addEventListener('click', () => {
-        collapsed = false;
-        render();
-      });
+    const isOpen = Boolean(store.state.rightBrowserOpen);
+    container.classList.toggle('collapsed', !isOpen);
+    if (!isOpen) {
+      container.innerHTML = '';
       return;
     }
 
@@ -169,8 +163,7 @@ export function mountRightBrowser(container, { onToast }) {
     `;
 
     container.querySelector('#rb-collapse')?.addEventListener('click', () => {
-      collapsed = true;
-      render();
+      store.setRightBrowserOpen(false);
     });
 
     container.querySelectorAll('[data-rb-tab]').forEach((btn) => {
@@ -358,6 +351,7 @@ export function mountRightBrowser(container, { onToast }) {
   store.on('selectionChanged', render);
   store.on('trackUpdated', render);
   store.on('reverbChanged', render);
+  store.on('rightBrowserChanged', render);
 
   render();
   return { render };

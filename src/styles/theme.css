@@ -1730,9 +1730,9 @@ input[type="text"], input[type="search"], input[type="number"] {
 }
 
 .right-browser.collapsed {
-  width: 24px;
-  align-items: center;
-  padding-top: 8px;
+  width: 0;
+  border-left: none;
+  padding: 0;
 }
 
 .rb-expand-btn, .rb-collapse-btn {
@@ -1740,8 +1740,8 @@ input[type="text"], input[type="search"], input[type="number"] {
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  font-size: 11px;
-  padding: 2px 5px;
+  font-size: 14px;
+  padding: 4px 8px;
   border-radius: 3px;
 }
 

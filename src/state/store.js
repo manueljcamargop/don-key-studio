@@ -94,6 +94,7 @@ export function createStarterProject() {
     selectedClipId: pianoClipId,
     activeBottomTab: null,
     inspectorOpen: false,
+    rightBrowserOpen: typeof window !== 'undefined' ? window.innerWidth >= 900 : true,
     markers: [],
     regions: [],
     pianoRollScaleRoot: 0,
@@ -604,6 +605,15 @@ class StudioStore {
 
   toggleInspector() {
     this.setInspectorOpen(!this.state.inspectorOpen);
+  }
+
+  setRightBrowserOpen(open) {
+    this.state.rightBrowserOpen = Boolean(open);
+    this.emit('rightBrowserChanged', this.state.rightBrowserOpen);
+  }
+
+  toggleRightBrowser() {
+    this.setRightBrowserOpen(!this.state.rightBrowserOpen);
   }
 
   setPlayhead(beat) {

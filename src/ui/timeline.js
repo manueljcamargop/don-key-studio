@@ -5,6 +5,7 @@ import { MISSION_VIDEOS } from '../state/constants.js';
 
 const TL_ICONS = {
   inspector: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>`,
+  browser: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M10 2.5v11"/></svg>`,
   clipStage: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="5" height="5" rx="1"/><rect x="9" y="2.5" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></svg>`,
   arrange: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4.5h7M5 8h9M3 11.5h6"/></svg>`,
   automation: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11.5l3.5-5 4 3 4.5-5.5"/><circle cx="5.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="9.5" cy="9.5" r="1.2" fill="currentColor"/></svg>`,
@@ -48,6 +49,7 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
     <div class="tl-tools-right">
       <input id="zoom-slider" type="range" min="24" max="110" value="48" class="studio-range tl-md-zoom" title="Zoom horizontal" />
       <button id="btn-md-eye" class="tl-md-btn" title="Ajustar proyecto a la vista (F)">${TL_ICONS.eye}</button>
+      <button id="btn-md-browser" class="tl-md-pill ${store.state.rightBrowserOpen ? 'active' : ''}" title="Mostrar u ocultar panel derecho (Instrumentos / Efectos / Explorador)">${TL_ICONS.browser}<span>Panel</span></button>
     </div>
   `;
 
@@ -148,6 +150,14 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   });
   store.on('inspectorChanged', (open) => {
     inspBtn.classList.toggle('active', Boolean(open));
+  });
+
+  const browserBtn = toolbarEl.querySelector('#btn-md-browser');
+  browserBtn.addEventListener('click', () => {
+    store.toggleRightBrowser();
+  });
+  store.on('rightBrowserChanged', (open) => {
+    browserBtn.classList.toggle('active', Boolean(open));
   });
 
   toolbarEl.querySelector('#btn-md-clipstage').addEventListener('click', () => {
