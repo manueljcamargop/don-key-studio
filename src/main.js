@@ -12,11 +12,8 @@ import { mountMixer } from './ui/mixer.js';
 import { mountVideoSystem } from './ui/videoPanel.js';
 
 const BOTTOM_TABS = [
-  { id: 'instrument', label: '🎹 Don-Key GM (Instrumento)' },
   { id: 'pianoroll', label: '🎼 Piano Roll / Batería' },
-  { id: 'audio', label: '🎙 Audio / Grabación' },
-  { id: 'mixer', label: '🎚 Mezclador + MJ Reverb' },
-  { id: 'video', label: '🎬 Video sincronizado' }
+  { id: 'mixer', label: '🎚 Mezclador + MJ Reverb' }
 ];
 
 function showToast(text, type = 'info') {
@@ -93,10 +90,42 @@ async function boot() {
   );
 
   // Mount Bottom Drawer Panels
+  const drawerEl = document.getElementById('bottom-drawer');
   const tabsBar = document.getElementById('bottom-tabs');
   const contentHost = document.getElementById('bottom-content');
   const videoDock = document.getElementById('video-dock');
   const floatingVideo = document.getElementById('floating-video-host');
+
+  const resizerEl = document.createElement('div');
+  resizerEl.id = 'bottom-resizer';
+  resizerEl.className = 'bottom-resizer hidden';
+  resizerEl.title = 'Arrastra para cambiar la altura del panel';
+  drawerEl.prepend(resizerEl);
+
+  let drawerHeightPx = 330;
+  resizerEl.addEventListener('pointerdown', (e) => {
+    if (!store.state.activeBottomTab) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = drawerEl.getBoundingClientRect().height;
+    resizerEl.classList.add('dragging');
+    document.body.style.cursor = 'ns-resize';
+
+    const onMove = (ev) => {
+      const maxH = Math.max(260, window.innerHeight - 150);
+      const nextH = Math.max(220, Math.min(maxH, Math.round(startH + (startY - ev.clientY))));
+      drawerHeightPx = nextH;
+      drawerEl.style.height = `${nextH}px`;
+    };
+    const onUp = () => {
+      resizerEl.classList.remove('dragging');
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
 
   const panelInstrument = mountDonKeyPanel(contentHost, { onToast: showToast });
   const panelPianoRoll = mountPianoRoll(contentHost, { onToast: showToast });
@@ -106,15 +135,27 @@ async function boot() {
 
   function renderTabsAndActivePanel() {
     const active = store.state.activeBottomTab;
+    const isOpen = Boolean(active);
+    drawerEl.classList.toggle('open', isOpen);
+    drawerEl.style.height = isOpen ? `${drawerHeightPx}px` : '';
+    resizerEl.classList.toggle('hidden', !isOpen);
+    contentHost.classList.toggle('hidden', !isOpen);
+
     tabsBar.innerHTML = BOTTOM_TABS.map((t) => `
       <button type="button" role="tab" aria-selected="${active === t.id}" class="bottom-tab ${active === t.id ? 'active' : ''}" data-tab="${t.id}">
         ${t.label}
       </button>
-    `).join('');
+    `).join('') + (isOpen ? `<button type="button" id="btn-close-drawer" class="bottom-tabs-close" title="Cerrar panel inferior">✕</button>` : '');
 
     tabsBar.querySelectorAll('.bottom-tab').forEach((btn) => {
-      btn.addEventListener('click', () => store.setBottomTab(btn.dataset.tab));
+      btn.addEventListener('click', () => store.toggleBottomTab(btn.dataset.tab));
     });
+    tabsBar.querySelector('#btn-close-drawer')?.addEventListener('click', () => store.setBottomTab(null));
+
+    if (!isOpen) {
+      contentHost.innerHTML = '';
+      return;
+    }
 
     if (active === 'instrument') panelInstrument.render();
     else if (active === 'pianoroll') panelPianoRoll.render();

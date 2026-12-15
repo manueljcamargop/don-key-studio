@@ -92,7 +92,7 @@ export function createStarterProject() {
     snapDiv: 4, // 1/16 note (4 subdivisions per beat)
     selectedTrackId: pianoTrackId,
     selectedClipId: pianoClipId,
-    activeBottomTab: 'instrument',
+    activeBottomTab: null,
     pianoRollScaleRoot: 0,
     pianoRollScaleType: 'major',
     octaveOffset: 4, // C4 default for PC keyboard
@@ -578,6 +578,10 @@ class StudioStore {
   setBottomTab(tab) {
     this.state.activeBottomTab = tab;
     this.emit('tabChanged', tab);
+  }
+
+  toggleBottomTab(tab) {
+    this.setBottomTab(this.state.activeBottomTab === tab ? null : tab);
   }
 
   setPlayhead(beat) {

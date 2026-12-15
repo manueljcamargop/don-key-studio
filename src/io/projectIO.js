@@ -1,5 +1,6 @@
 import { store } from '../state/store.js';
 import { audioEngine, encodeWav16Stereo } from '../audio/audioEngine.js';
+import { parseDawProjectFile } from './dawProjectIO.js';
 
 export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -75,11 +76,62 @@ export async function saveProjectFile() {
   downloadBlob(blob, `${safeName}.dkproj`);
 }
 
+async function isZipFile(file) {
+  if (/\.dawproject$/i.test(file.name || '')) return true;
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  return head[0] === 0x50 && head[1] === 0x4b;
+}
+
+function finalizeLoadedState() {
+  const s = store.state;
+  audioEngine.syncTracksGraph();
+  audioEngine.updateMJReverb();
+  audioEngine.updateMasterVolume(s.masterVolume);
+  store.emit('tracksChanged');
+  store.emit('selectionChanged');
+  store.emit('transportChanged');
+  store.emit('reverbChanged');
+}
+
 export async function loadProjectFile(file, videoEngine = null) {
+  if (await isZipFile(file)) {
+    const ab = await file.arrayBuffer();
+    const parsed = await parseDawProjectFile(ab, file.name, audioEngine);
+
+    audioEngine.stop();
+    store.audioBuffers.clear();
+
+    const s = store.state;
+    s.name = parsed.name;
+    s.bpm = parsed.bpm;
+    s.timeSigNum = parsed.timeSigNum;
+    s.timeSigDen = parsed.timeSigDen;
+    s.totalBars = parsed.totalBars;
+    s.loopEnabled = false;
+    s.loopStartBeat = 0;
+    s.loopEndBeat = parsed.loopEndBeat;
+    if (parsed.masterVolume !== null) s.masterVolume = parsed.masterVolume;
+    s.tracks = parsed.tracks;
+    s.selectedTrackId = s.tracks[0]?.id || null;
+    s.selectedClipId = s.tracks[0]?.clips?.[0]?.id || null;
+    s.playheadBeat = 0;
+
+    for (const [clipId, buf] of parsed.audioBuffers.entries()) {
+      store.audioBuffers.set(clipId, buf);
+    }
+
+    finalizeLoadedState();
+    return {
+      format: 'dawproject',
+      trackCount: parsed.tracks.length,
+      missingAudioCount: parsed.missingAudioCount
+    };
+  }
+
   const text = await file.text();
   const data = JSON.parse(text);
   if (data.format !== 'don-key-studio-project') {
-    throw new Error('El archivo no es un proyecto válido de Don-Key Studio (.dkproj).');
+    throw new Error('El archivo no es un proyecto válido (.dkproj o .dawproject).');
   }
 
   audioEngine.stop();
@@ -125,11 +177,53 @@ export async function loadProjectFile(file, videoEngine = null) {
     }
   }
 
+  finalizeLoadedState();
+  return {
+    format: 'dkproj',
+    trackCount: s.tracks.length,
+    missingAudioCount: 0
+  };
+}
+
+/**
+ * Import tracks and clips from a .dawproject archive into the active session.
+ */
+export async function importDawProjectFile(file) {
+  const existingChannels = store.state.tracks
+    .filter((t) => t.type === 'midi' && t.midiChannel >= 0 && t.midiChannel !== 9)
+    .map((t) => t.midiChannel);
+
+  const ab = await file.arrayBuffer();
+  const parsed = await parseDawProjectFile(ab, file.name, audioEngine, existingChannels);
+  if (!parsed.tracks.length) {
+    throw new Error('El archivo .dawproject no contiene pistas MIDI ni de audio.');
+  }
+
+  store.pushSnapshot();
+  const s = store.state;
+  s.bpm = parsed.bpm;
+  if (parsed.totalBars > s.totalBars) s.totalBars = parsed.totalBars;
+
+  for (const [clipId, buf] of parsed.audioBuffers.entries()) {
+    store.audioBuffers.set(clipId, buf);
+  }
+  for (const tr of parsed.tracks) {
+    tr.armed = false;
+    s.tracks.push(tr);
+  }
+
+  s.selectedTrackId = parsed.tracks[0].id;
+  s.selectedClipId = parsed.tracks[0].clips?.[0]?.id || null;
+
   audioEngine.syncTracksGraph();
-  audioEngine.updateMJReverb();
-  audioEngine.updateMasterVolume(s.masterVolume);
   store.emit('tracksChanged');
   store.emit('selectionChanged');
   store.emit('transportChanged');
-  store.emit('reverbChanged');
+
+  return {
+    name: parsed.name,
+    trackCount: parsed.tracks.length,
+    bpm: parsed.bpm,
+    missingAudioCount: parsed.missingAudioCount
+  };
 }

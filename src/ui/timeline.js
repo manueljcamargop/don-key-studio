@@ -3,33 +3,50 @@ import { audioEngine } from '../audio/audioEngine.js';
 import { videoEngine } from '../video/videoEngine.js';
 import { MISSION_VIDEOS } from '../state/constants.js';
 
+const TL_ICONS = {
+  inspector: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>`,
+  clipStage: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="5" height="5" rx="1"/><rect x="9" y="2.5" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="4.5" rx="1"/><rect x="9" y="9" width="5" height="4.5" rx="1"/></svg>`,
+  arrange: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2 4.5h7M5 8h9M3 11.5h6"/></svg>`,
+  automation: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11.5l3.5-5 4 3 4.5-5.5"/><circle cx="5.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="9.5" cy="9.5" r="1.2" fill="currentColor"/></svg>`,
+  importAudio: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7M5.5 7l2.5 2.5L10.5 7M2.5 11.5v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5"/></svg>`,
+  movie: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 3v10M11 3v10M2 6.5h3M2 9.5h3M11 6.5h3M11 9.5h3"/></svg>`,
+  undo: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6H10a3.5 3.5 0 1 1 0 7H7"/><path d="M6.5 3.5L4 6l2.5 2.5"/></svg>`,
+  redo: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 6H6a3.5 3.5 0 1 0 0 7h3"/><path d="M9.5 3.5L12 6l-2.5 2.5"/></svg>`,
+  eye: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>`
+};
+
 export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   toolbarEl.innerHTML = `
     <div class="tl-tools-left">
-      <button id="btn-add-midi" class="studio-btn sm accent">+ Pista MIDI</button>
-      <button id="btn-add-audio" class="studio-btn sm">+ Pista Audio</button>
-      <button id="btn-toggle-video" class="studio-btn sm" title="Mostrar u ocultar monitor de video">🎬 Video</button>
-      <div class="tb-divider"></div>
-      <button id="btn-new-clip" class="studio-btn sm" title="Crear nuevo clip MIDI en la pista seleccionada">+ Clip</button>
-      <button id="btn-split-clip" class="studio-btn sm" title="Dividir clip seleccionado en el cursor (Shift+S)">✂ Dividir</button>
-      <button id="btn-dup-clip" class="studio-btn sm" title="Duplicar clip seleccionado (Ctrl+D)">⧉ Duplicar</button>
-      <button id="btn-del-clip" class="studio-btn sm danger" title="Eliminar clip seleccionado (Supr)">✕ Borrar</button>
+      <button id="btn-md-inspector" class="tl-md-pill" title="Inspector de pista / instrumento">${TL_ICONS.inspector}<span>Inspector</span></button>
+      <button id="btn-md-clipstage" class="tl-md-pill" title="Clip Stage (próximamente)">${TL_ICONS.clipStage}<span>Clip Stage</span></button>
+      <button id="btn-md-arreglo" class="tl-md-pill active-arrange" title="Vista Arreglo">${TL_ICONS.arrange}<span>Arreglo</span></button>
+      <div class="tl-md-sep"></div>
+      <button id="btn-md-auto" class="tl-md-pill" title="Automatización (próximamente)">${TL_ICONS.automation}<span>Automatización</span></button>
+      <button id="btn-md-import-audio" class="tl-md-pill" title="Importar audio a pista">${TL_ICONS.importAudio}<span>Importar audio</span></button>
+      <button id="btn-md-pelicula" class="tl-md-pill" title="Película / Video sincronizado">${TL_ICONS.movie}<span>Película</span></button>
+      <div class="tl-md-sep"></div>
+      <button id="btn-tl-undo" class="tl-md-pill" title="Deshacer (Ctrl+Z)">${TL_ICONS.undo}<span>Deshacer</span></button>
+      <button id="btn-tl-redo" class="tl-md-pill" title="Rehacer (Ctrl+Y)">${TL_ICONS.redo}<span>Rehacer</span></button>
+      <div class="tl-md-sep"></div>
+      <button id="btn-snap-toggle" class="tl-md-snap-badge active" title="Imán / Ajuste a cuadrícula (S)">M</button>
+      <select id="snap-select" class="tl-md-select" title="Modo de cuadrícula">
+        <option value="4" selected>Inteligente</option>
+        <option value="1">1/4</option>
+        <option value="2">1/8</option>
+        <option value="4">1/16</option>
+        <option value="8">1/32</option>
+        <option value="0">Libre</option>
+      </select>
+      <select id="xfade-select" class="tl-md-select" title="Modo de solapamiento (próximamente)">
+        <option value="xfade-join" selected>X-Fade + Unir</option>
+        <option value="overlap">Superponer</option>
+        <option value="trim">Recortar</option>
+      </select>
     </div>
     <div class="tl-tools-right">
-      <label class="tl-inline-label">
-        Cuadrícula
-        <select id="snap-select" class="studio-select sm">
-          <option value="1">1/4</option>
-          <option value="2">1/8</option>
-          <option value="4" selected>1/16</option>
-          <option value="8">1/32</option>
-          <option value="0">Libre</option>
-        </select>
-      </label>
-      <label class="tl-inline-label">
-        Zoom
-        <input id="zoom-slider" type="range" min="24" max="110" value="48" class="studio-range" />
-      </label>
+      <input id="zoom-slider" type="range" min="24" max="110" value="48" class="studio-range tl-md-zoom" title="Zoom horizontal" />
+      <button id="btn-md-eye" class="tl-md-btn" title="Ajustar proyecto a la vista (F)">${TL_ICONS.eye}</button>
     </div>
   `;
 
@@ -71,71 +88,87 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
     headersEl.scrollTop = lanesScrollEl.scrollTop;
   });
 
-  // Toolbar bindings
-  toolbarEl.querySelector('#btn-add-midi').addEventListener('click', () => {
-    const tr = store.addTrack('midi', { soundIndex: 0 });
-    audioEngine.syncTracksGraph();
-    audioEngine.preloadTrackSound(tr);
-    store.setBottomTab('instrument');
-    onToast(`Pista MIDI "${tr.name}" creada`);
+  // Toolbar bindings (MorningDAW 1.9.1 Arrangement toolbar)
+  const snapToggleBtn = toolbarEl.querySelector('#btn-snap-toggle');
+  const snapSelect = toolbarEl.querySelector('#snap-select');
+  const zoomSlider = toolbarEl.querySelector('#zoom-slider');
+  let lastSnapDiv = store.state.snapDiv || 4;
+
+  toolbarEl.querySelector('#btn-md-inspector').addEventListener('click', () => {
+    store.toggleBottomTab('instrument');
   });
 
-  toolbarEl.querySelector('#btn-add-audio').addEventListener('click', () => {
-    const tr = store.addTrack('audio');
-    audioEngine.syncTracksGraph();
-    store.setBottomTab('audio');
-    onToast(`Pista de Audio "${tr.name}" creada`);
+  toolbarEl.querySelector('#btn-md-clipstage').addEventListener('click', () => {
+    onToast('Clip Stage: disponible en próxima actualización');
   });
 
-  toolbarEl.querySelector('#btn-toggle-video').addEventListener('click', () => {
+  toolbarEl.querySelector('#btn-md-arreglo').addEventListener('click', () => {
+    store.setBottomTab(null);
+  });
+
+  toolbarEl.querySelector('#btn-md-auto').addEventListener('click', (e) => {
+    e.currentTarget.classList.toggle('active');
+    onToast('Automatización: disponible en próxima actualización');
+  });
+
+  toolbarEl.querySelector('#btn-md-import-audio').addEventListener('click', () => {
+    const sel = store.getSelectedTrack();
+    let audioTrack = sel?.type === 'audio' ? sel : store.state.tracks.find((t) => t.type === 'audio');
+    if (!audioTrack) audioTrack = store.addTrack('audio');
+    pendingAudioTrackId = audioTrack.id;
+    audioFileInput.click();
+  });
+
+  toolbarEl.querySelector('#btn-md-pelicula').addEventListener('click', () => {
     const cur = store.state.video.mode;
     videoEngine.setMode(cur === 'hidden' ? 'docked' : 'hidden');
-    store.setBottomTab('video');
   });
 
-  toolbarEl.querySelector('#btn-new-clip').addEventListener('click', () => {
-    const tr = store.getSelectedTrack();
-    if (!tr) return;
-    if (tr.type === 'midi') {
-      const start = store.snapBeat(store.state.playheadBeat);
-      store.addMidiClip(tr.id, start, 8);
-      store.setBottomTab('pianoroll');
+  toolbarEl.querySelector('#btn-tl-undo').addEventListener('click', () => {
+    if (store.undo()) onToast('Acción deshecha');
+  });
+
+  toolbarEl.querySelector('#btn-tl-redo').addEventListener('click', () => {
+    if (store.redo()) onToast('Acción rehecha');
+  });
+
+  snapToggleBtn.addEventListener('click', () => {
+    if (store.state.snapDiv > 0) {
+      lastSnapDiv = store.state.snapDiv;
+      store.state.snapDiv = 0;
+      snapSelect.value = '0';
+      snapToggleBtn.classList.remove('active');
     } else {
-      pendingAudioTrackId = tr.id;
-      audioFileInput.click();
+      store.state.snapDiv = lastSnapDiv || 4;
+      snapSelect.value = String(store.state.snapDiv);
+      snapToggleBtn.classList.add('active');
     }
   });
 
-  toolbarEl.querySelector('#btn-split-clip').addEventListener('click', () => {
-    const sel = store.getSelectedClip();
-    if (!sel) {
-      onToast('Selecciona un clip para dividirlo en el cursor.');
-      return;
+  snapSelect.addEventListener('change', (e) => {
+    const val = Number(e.target.value);
+    store.state.snapDiv = val;
+    if (val > 0) lastSnapDiv = val;
+    snapToggleBtn.classList.toggle('active', val > 0);
+  });
+
+  toolbarEl.querySelector('#xfade-select').addEventListener('change', () => {
+    onToast('Modo de solapamiento: disponible en próxima actualización');
+  });
+
+  toolbarEl.querySelector('#btn-md-eye').addEventListener('click', () => {
+    let maxEnd = 16;
+    for (const tr of store.state.tracks) {
+      for (const c of tr.clips) maxEnd = Math.max(maxEnd, c.startBeat + c.lengthBeats);
     }
-    const ok = store.splitClipAt(sel.clip.id, store.state.playheadBeat);
-    if (!ok) onToast('Coloca el cursor dentro del clip seleccionado para dividirlo.');
-    else onToast('Clip dividido en el cursor');
+    const availPx = Math.max(320, lanesScrollEl.clientWidth - 32);
+    const fitZoom = Math.max(24, Math.min(110, Math.round(availPx / maxEnd)));
+    store.state.zoomPxPerBeat = fitZoom;
+    zoomSlider.value = String(fitZoom);
+    renderTimeline();
   });
 
-  toolbarEl.querySelector('#btn-dup-clip').addEventListener('click', () => {
-    const sel = store.getSelectedClip();
-    if (!sel) return;
-    store.duplicateClip(sel.clip.id);
-    onToast('Clip duplicado');
-  });
-
-  toolbarEl.querySelector('#btn-del-clip').addEventListener('click', () => {
-    const sel = store.getSelectedClip();
-    if (!sel) return;
-    store.deleteClip(sel.clip.id);
-    onToast('Clip eliminado');
-  });
-
-  toolbarEl.querySelector('#snap-select').addEventListener('change', (e) => {
-    store.state.snapDiv = Number(e.target.value);
-  });
-
-  toolbarEl.querySelector('#zoom-slider').addEventListener('input', (e) => {
+  zoomSlider.addEventListener('input', (e) => {
     store.state.zoomPxPerBeat = Number(e.target.value);
     renderTimeline();
   });
