@@ -10,6 +10,8 @@ import { mountPianoRoll } from './ui/pianoRoll.js';
 import { mountAudioEditor } from './ui/audioEditor.js';
 import { mountMixer } from './ui/mixer.js';
 import { mountVideoSystem } from './ui/videoPanel.js';
+import { mountInspectorPanel } from './ui/inspectorPanel.js';
+import { mountRightBrowser } from './ui/rightBrowser.js';
 
 const BOTTOM_TABS = [
   { id: 'pianoroll', label: '🎼 Piano Roll / Batería' },
@@ -82,6 +84,9 @@ async function boot() {
     onShowCredits: showCreditsModal,
     onToast: showToast
   });
+
+  mountInspectorPanel(document.getElementById('left-inspector'), { onToast: showToast });
+  mountRightBrowser(document.getElementById('right-browser'), { onToast: showToast });
 
   mountTimeline(
     document.getElementById('timeline-toolbar'),

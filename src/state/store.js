@@ -93,6 +93,7 @@ export function createStarterProject() {
     selectedTrackId: pianoTrackId,
     selectedClipId: pianoClipId,
     activeBottomTab: null,
+    inspectorOpen: false,
     pianoRollScaleRoot: 0,
     pianoRollScaleType: 'major',
     octaveOffset: 4, // C4 default for PC keyboard
@@ -582,6 +583,15 @@ class StudioStore {
 
   toggleBottomTab(tab) {
     this.setBottomTab(this.state.activeBottomTab === tab ? null : tab);
+  }
+
+  setInspectorOpen(open) {
+    this.state.inspectorOpen = Boolean(open);
+    this.emit('inspectorChanged', this.state.inspectorOpen);
+  }
+
+  toggleInspector() {
+    this.setInspectorOpen(!this.state.inspectorOpen);
   }
 
   setPlayhead(beat) {

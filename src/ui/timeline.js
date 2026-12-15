@@ -94,8 +94,12 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
   const zoomSlider = toolbarEl.querySelector('#zoom-slider');
   let lastSnapDiv = store.state.snapDiv || 4;
 
-  toolbarEl.querySelector('#btn-md-inspector').addEventListener('click', () => {
-    store.toggleBottomTab('instrument');
+  const inspBtn = toolbarEl.querySelector('#btn-md-inspector');
+  inspBtn.addEventListener('click', () => {
+    store.toggleInspector();
+  });
+  store.on('inspectorChanged', (open) => {
+    inspBtn.classList.toggle('active', Boolean(open));
   });
 
   toolbarEl.querySelector('#btn-md-clipstage').addEventListener('click', () => {
@@ -426,10 +430,15 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
       const isSelected = track.id === s.selectedTrackId;
       const sound = track.type === 'midi' ? store.getSound(track.soundIndex) : null;
 
+      const trackH = Math.max(44, Math.min(240, Number(track.heightPx) || 68));
+      const panVal = track.pan || 0;
+      const panLabel = Math.abs(panVal) < 0.04 ? 'C' : panVal < 0 ? `L${Math.round(-panVal * 100)}` : `R${Math.round(panVal * 100)}`;
+
       // Track Header
       const header = document.createElement('div');
       header.className = `tl-track-header ${isSelected ? 'selected' : ''}`;
       header.style.setProperty('--track-color', track.color);
+      header.style.height = `${trackH}px`;
 
       const subtitle = track.type === 'midi'
         ? (track.engine === 'mj-synth'
@@ -451,8 +460,10 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
             ? `<button class="ms-btn ${track.armed ? 'active-r' : ''}" data-act="arm" title="Armar para grabación">R</button>
                <button class="ms-btn" data-act="imp" title="Importar WAV/MP3/OGG">＋</button>`
             : `<button class="ms-btn" data-act="inst" title="Abrir panel de instrumento">🎹</button>`}
+          <button type="button" class="th-pan-btn" title="Pan: ${panLabel} (arrastra para ajustar, doble clic = centro)">${panLabel}</button>
           <input type="range" class="th-vol-slider" min="0" max="1" step="0.01" value="${track.volume}" title="Volumen de pista" />
         </div>
+        <div class="th-resizer" title="Arrastra para cambiar altura de pista"></div>
       `;
 
       header.addEventListener('click', (e) => {
@@ -497,6 +508,38 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
         });
       });
 
+      const panBtn = header.querySelector('.th-pan-btn');
+      const formatPanShort = (v) => (Math.abs(v) < 0.04 ? 'C' : v < 0 ? `L${Math.round(-v * 100)}` : `R${Math.round(v * 100)}`);
+      panBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origPan = track.pan || 0;
+        const onMove = (ev) => {
+          const delta = ((ev.clientX - startX) - (ev.clientY - startY)) / 80;
+          const next = Math.max(-1, Math.min(1, Math.round((origPan + delta) * 50) / 50));
+          track.pan = next;
+          panBtn.textContent = formatPanShort(next);
+          panBtn.title = `Pan: ${formatPanShort(next)} (arrastra para ajustar, doble clic = centro)`;
+          audioEngine.syncTracksGraph();
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          store.emit('trackUpdated', track);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+      panBtn.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        track.pan = 0;
+        panBtn.textContent = 'C';
+        audioEngine.syncTracksGraph();
+        store.emit('trackUpdated', track);
+      });
+
       const volSlider = header.querySelector('.th-vol-slider');
       volSlider.addEventListener('input', () => {
         store.updateTrack(track.id, { volume: Number(volSlider.value) });
@@ -509,6 +552,38 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
       const lane = document.createElement('div');
       lane.className = `tl-lane ${isSelected ? 'selected' : ''}`;
       lane.style.backgroundSize = gridBgSize;
+      lane.style.height = `${trackH}px`;
+
+      const laneResizer = document.createElement('div');
+      laneResizer.className = 'tl-lane-resizer';
+      laneResizer.title = 'Arrastra para cambiar altura de pista';
+      lane.appendChild(laneResizer);
+
+      const bindTrackResize = (handle) => {
+        handle.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          const startY = e.clientY;
+          const startH = track.heightPx || 68;
+          document.body.style.cursor = 'ns-resize';
+          const onMove = (ev) => {
+            const nextH = Math.max(44, Math.min(240, Math.round(startH + (ev.clientY - startY))));
+            track.heightPx = nextH;
+            header.style.height = `${nextH}px`;
+            lane.style.height = `${nextH}px`;
+          };
+          const onUp = () => {
+            document.body.style.cursor = '';
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            renderTracks();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        });
+      };
+      bindTrackResize(header.querySelector('.th-resizer'));
+      bindTrackResize(laneResizer);
 
       lane.addEventListener('dblclick', (e) => {
         if (e.target.closest('.tl-clip')) return;
