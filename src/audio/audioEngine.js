@@ -1,7 +1,7 @@
 import { MJReverb } from './mjreverb-core.js';
 import { SF3Engine, triggerFallbackVoice } from './sf3Engine.js';
 import { InstrumentRegistry } from './instrumentRegistry.js';
-import { store } from '../state/store.js';
+import { store, nextId } from '../state/store.js';
 
 export class AudioEngine {
   constructor() {
@@ -35,6 +35,7 @@ export class AudioEngine {
     this.recordStartBeat = 0;
     this.micAnalyser = null;
     this.micSource = null;
+    this.midiRecording = null;
 
     // Meter values cache
     this.meterLevels = new Map();
@@ -48,7 +49,7 @@ export class AudioEngine {
   async ensureContext() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AC({ latencyHint: 'interactive' });
+      this.ctx = new AC({ latencyHint: store.state.lowLatencyMode ? 0 : 'interactive' });
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = store.state.masterVolume;
@@ -304,7 +305,8 @@ export class AudioEngine {
 
     store.emit('transportChanged');
 
-    this.schedulerTimer = setInterval(() => this.schedulerTick(), 25);
+    this.schedulerTimer = setInterval(() => this.schedulerTick(), store.state.lowLatencyMode ? 10 : 25);
+    this.schedulerTick(); // Pre-schedule initial lookahead immediately
     const updatePlayhead = () => {
       if (!store.state.isPlaying) return;
       const elapsedSec = Math.max(0, this.ctx.currentTime - this.playStartCtxTime);
@@ -313,14 +315,8 @@ export class AudioEngine {
       if (store.state.loopEnabled && store.state.loopEndBeat > store.state.loopStartBeat) {
         const loopLen = store.state.loopEndBeat - store.state.loopStartBeat;
         if (beat >= store.state.loopEndBeat) {
-          const overshoot = beat - store.state.loopEndBeat;
+          const overshoot = beat - store.state.loopStartBeat;
           beat = store.state.loopStartBeat + (overshoot % loopLen);
-          this.playStartBeat = beat;
-          this.playStartCtxTime = this.ctx.currentTime;
-          this.lastScheduledBeat = beat - 0.0001;
-          this.lastMetronomeBeat = Math.floor(beat) - 1;
-          this.stopActiveAudioSources();
-          this.scheduleAudioClipsFrom(beat, this.ctx.currentTime);
         }
       }
 
@@ -392,19 +388,48 @@ export class AudioEngine {
 
   schedulerTick() {
     if (!store.state.isPlaying || !this.ctx) return;
-    const lookaheadSec = 0.14;
+    const lookaheadSec = store.state.lowLatencyMode ? 0.025 : 0.14;
     const nowCtx = this.ctx.currentTime;
     const playStartSec = store.beatToSeconds(this.playStartBeat);
     const curSec = playStartSec + Math.max(0, nowCtx - this.playStartCtxTime);
-    const curBeat = store.secondsToBeat(curSec);
-    let windowEndBeat = store.secondsToBeat(curSec + lookaheadSec);
+    const rawWindowEnd = store.secondsToBeat(curSec + lookaheadSec);
+    const fromBeat = this.lastScheduledBeat;
 
-    if (store.state.loopEnabled && store.state.loopEndBeat > store.state.loopStartBeat) {
-      windowEndBeat = Math.min(windowEndBeat, store.state.loopEndBeat);
+    if (rawWindowEnd <= fromBeat) return;
+
+    const loopActive = store.state.loopEnabled && store.state.loopEndBeat > store.state.loopStartBeat;
+    if (loopActive && rawWindowEnd >= store.state.loopEndBeat) {
+      const loopStart = store.state.loopStartBeat;
+      const loopEnd = store.state.loopEndBeat;
+      const loopLen = loopEnd - loopStart;
+
+      // 1. Schedule tail up to loopEnd
+      if (loopEnd > fromBeat) {
+        this.scheduleRange(fromBeat, loopEnd, this.playStartBeat, this.playStartCtxTime);
+      }
+
+      // 2. Advance transport anchor cleanly to loopStart at exact AudioContext wrap time
+      const wrapCtxTime = this.playStartCtxTime + (store.beatToSeconds(loopEnd) - playStartSec);
+      const remainderBeats = (rawWindowEnd - loopEnd) % loopLen;
+      this.playStartBeat = loopStart;
+      this.playStartCtxTime = wrapCtxTime;
+      this.lastMetronomeBeat = Math.floor(loopStart) - 1;
+
+      // 3. Pre-schedule wrapped head starting at loopStart (including beat 0 downbeat)
+      const wrappedFrom = loopStart - 0.0001;
+      const wrappedTo = loopStart + remainderBeats;
+      this.scheduleRange(wrappedFrom, wrappedTo, loopStart, wrapCtxTime);
+      this.lastScheduledBeat = wrappedTo;
+      return;
     }
 
-    const fromBeat = this.lastScheduledBeat;
+    this.scheduleRange(fromBeat, rawWindowEnd, this.playStartBeat, this.playStartCtxTime);
+    this.lastScheduledBeat = rawWindowEnd;
+  }
+
+  scheduleRange(fromBeat, windowEndBeat, originBeat, originCtxTime) {
     if (windowEndBeat <= fromBeat) return;
+    const originSec = store.beatToSeconds(originBeat);
 
     // 1. Metronome clicks
     if (store.state.metronomeEnabled) {
@@ -413,7 +438,7 @@ export class AudioEngine {
       for (let b = startInt; b <= endInt; b++) {
         if (b > this.lastMetronomeBeat && b >= 0) {
           this.lastMetronomeBeat = b;
-          const when = this.playStartCtxTime + (store.beatToSeconds(b) - playStartSec);
+          const when = originCtxTime + (store.beatToSeconds(b) - originSec);
           const isDownbeat = store.beatToBarBeatTick(b).beatInBar === 1;
           this.scheduleMetronomeClick(when, isDownbeat);
         }
@@ -442,7 +467,7 @@ export class AudioEngine {
             if (absStart > fromBeat && absStart <= windowEndBeat && absStart < clipEnd) {
               const absStartSec = store.beatToSeconds(absStart);
               const absEndSec = store.beatToSeconds(Math.min(absStart + note.duration, clipEnd));
-              const whenSec = this.playStartCtxTime + (absStartSec - playStartSec);
+              const whenSec = originCtxTime + (absStartSec - originSec);
               const durSec = Math.max(0.04, absEndSec - absStartSec);
               const delayMs = Math.max(0, (whenSec - this.ctx.currentTime) * 1000);
               const pitch = isDrum ? note.pitch : Math.max(0, Math.min(127, note.pitch + (track.transpose || 0)));
@@ -473,14 +498,12 @@ export class AudioEngine {
       } else if (track.type === 'audio') {
         for (const clip of track.clips) {
           if (clip.startBeat > fromBeat && clip.startBeat <= windowEndBeat) {
-            const whenSec = this.playStartCtxTime + (store.beatToSeconds(clip.startBeat) - playStartSec);
+            const whenSec = originCtxTime + (store.beatToSeconds(clip.startBeat) - originSec);
             this.startAudioClipNode(track, clip, strip.input, whenSec, 0);
           }
         }
       }
     }
-
-    this.lastScheduledBeat = windowEndBeat;
   }
 
   scheduleAudioClipsFrom(beatPos, ctxStartTime) {
@@ -612,7 +635,10 @@ export class AudioEngine {
       throw new Error('Tu navegador no permite acceso al micrófono (getUserMedia).');
     }
 
-    this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const audioConstraints = store.state.lowLatencyMode
+      ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0 }
+      : true;
+    this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
     this.micSource = this.ctx.createMediaStreamSource(this.mediaStream);
     this.micAnalyser = this.ctx.createAnalyser();
     this.micAnalyser.fftSize = 256;
@@ -622,7 +648,10 @@ export class AudioEngine {
     const mimeType = mimeTypes.find((m) => !m || MediaRecorder.isTypeSupported(m)) || '';
     this.recordChunks = [];
     this.recordTrackId = trackId;
-    this.recordStartBeat = store.state.playheadBeat;
+    const latSec = store.state.lowLatencyMode
+      ? (this.ctx.baseLatency || 0) + (this.ctx.outputLatency || 0)
+      : 0;
+    this.recordStartBeat = Math.max(0, store.state.playheadBeat - (latSec * store.state.bpm) / 60);
 
     this.mediaRecorder = new MediaRecorder(this.mediaStream, mimeType ? { mimeType } : undefined);
     this.mediaRecorder.ondataavailable = (e) => {
@@ -653,9 +682,108 @@ export class AudioEngine {
     }
   }
 
+  getCurrentRecordingBeat() {
+    if (!this.ctx) return store.state.playheadBeat;
+    const secPerBeat = 60 / store.state.bpm;
+    const elapsedSec = Math.max(0, this.ctx.currentTime - this.playStartCtxTime);
+    let beat = this.playStartBeat + elapsedSec / secPerBeat;
+    if (store.state.loopEnabled && store.state.loopEndBeat > store.state.loopStartBeat) {
+      const loopLen = store.state.loopEndBeat - store.state.loopStartBeat;
+      if (beat >= store.state.loopEndBeat) {
+        beat = store.state.loopStartBeat + ((beat - store.state.loopStartBeat) % loopLen);
+      }
+    }
+    return Math.max(0, beat);
+  }
+
+  async startMidiRecording(trackId) {
+    await this.ensureContext();
+    const track = store.getTrack(trackId);
+    if (!track || track.type !== 'midi') {
+      throw new Error('Selecciona o arma una pista MIDI para grabar.');
+    }
+    this.midiRecording = {
+      trackId,
+      clip: null,
+      openNotes: new Map(),
+      startBeat: store.state.playheadBeat
+    };
+    store.state.isRecording = true;
+    store.emit('transportChanged');
+    if (!store.state.isPlaying) {
+      await this.play();
+    }
+  }
+
+  recordMidiNoteOn(rawPitch, velocity = 100) {
+    if (!store.state.isRecording || !this.midiRecording) return;
+    const track = store.getTrack(this.midiRecording.trackId);
+    if (!track || track.type !== 'midi') return;
+
+    const beat = this.getCurrentRecordingBeat();
+    if (!this.midiRecording.clip) {
+      const num = store.state.timeSigNum || 4;
+      const clipStart = Math.max(0, Math.floor(beat / num) * num);
+      store.pushSnapshot();
+      const clip = {
+        id: nextId('clip'),
+        name: `${track.name} Rec`,
+        startBeat: clipStart,
+        lengthBeats: Math.max(num * 2, 8),
+        notes: []
+      };
+      track.clips.push(clip);
+      store.state.selectedTrackId = track.id;
+      store.state.selectedClipId = clip.id;
+      this.midiRecording.clip = clip;
+      store.emit('tracksChanged');
+    }
+
+    this.midiRecording.openNotes.set(rawPitch, { startBeat: beat, velocity });
+  }
+
+  recordMidiNoteOff(rawPitch) {
+    if (!this.midiRecording) return;
+    const on = this.midiRecording.openNotes.get(rawPitch);
+    if (!on) return;
+    this.midiRecording.openNotes.delete(rawPitch);
+
+    const clip = this.midiRecording.clip;
+    if (!clip) return;
+
+    let endBeat = this.getCurrentRecordingBeat();
+    if (endBeat < on.startBeat && store.state.loopEnabled) {
+      endBeat = store.state.loopEndBeat;
+    }
+    const relStart = Math.max(0, on.startBeat - clip.startBeat);
+    const dur = Math.max(0.0625, endBeat - on.startBeat);
+    const num = store.state.timeSigNum || 4;
+    if (relStart + dur > clip.lengthBeats) {
+      clip.lengthBeats = Math.ceil((relStart + dur) / num) * num;
+    }
+
+    clip.notes.push({
+      id: nextId('n'),
+      pitch: rawPitch,
+      start: relStart,
+      duration: dur,
+      velocity: on.velocity
+    });
+    store.emit('tracksChanged');
+  }
+
   stopRecording() {
     if (!store.state.isRecording) return;
     store.state.isRecording = false;
+    if (this.midiRecording) {
+      for (const pitch of Array.from(this.midiRecording.openNotes.keys())) {
+        this.recordMidiNoteOff(pitch);
+      }
+      this.midiRecording = null;
+      store.emit('tracksChanged');
+      store.emit('transportChanged');
+      return;
+    }
     if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
       this.mediaRecorder.stop();
     } else {
@@ -675,6 +803,13 @@ export class AudioEngine {
     }
     this.micAnalyser = null;
     this.mediaRecorder = null;
+  }
+
+  getLatencyMs() {
+    if (!this.ctx) return store.state.lowLatencyMode ? 5 : 15;
+    const hwSec = (this.ctx.baseLatency || 0) + (this.ctx.outputLatency || 0);
+    const schedMs = store.state.lowLatencyMode ? 5 : 25;
+    return Math.max(2, Math.round(hwSec * 1000 + schedMs));
   }
 
   getMicLevel() {

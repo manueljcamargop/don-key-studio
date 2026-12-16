@@ -88,6 +88,7 @@ export function createStarterProject() {
     loopStartBeat: 0,
     loopEndBeat: 16,
     metronomeEnabled: false,
+    lowLatencyMode: false,
     zoomPxPerBeat: 48,
     snapDiv: 4, // 1/16 note (4 subdivisions per beat)
     selectedTrackId: pianoTrackId,
@@ -626,6 +627,12 @@ class StudioStore {
 
   toggleRightBrowser() {
     this.setRightBrowserOpen(!this.state.rightBrowserOpen);
+  }
+
+  toggleLowLatency() {
+    this.state.lowLatencyMode = !this.state.lowLatencyMode;
+    this.emit('transportChanged');
+    return this.state.lowLatencyMode;
   }
 
   setPlayhead(beat) {

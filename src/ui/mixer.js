@@ -89,6 +89,7 @@ export function mountMixer(container, { onToast }) {
         <div class="mx-strip-ms">
           <button class="ms-btn ${track.mute ? 'active-m' : ''}" data-act="mute" title="Silenciar">M</button>
           <button class="ms-btn ${track.solo ? 'active-s' : ''}" data-act="solo" title="Solo">S</button>
+          <button class="ms-btn ${track.armed ? 'active-r' : ''}" data-act="arm" title="Armar para grabar (R)">R</button>
         </div>
       `;
 
@@ -128,6 +129,10 @@ export function mountMixer(container, { onToast }) {
       strip.querySelector('[data-act="solo"]').addEventListener('click', () => {
         store.updateTrack(track.id, { solo: !track.solo });
         audioEngine.syncTracksGraph();
+        render();
+      });
+      strip.querySelector('[data-act="arm"]').addEventListener('click', () => {
+        store.updateTrack(track.id, { armed: !track.armed });
         render();
       });
 

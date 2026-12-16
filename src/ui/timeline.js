@@ -952,9 +952,9 @@ export function mountTimeline(toolbarEl, containerEl, { onToast }) {
         <div class="th-controls">
           <button class="ms-btn ${track.mute ? 'active-m' : ''}" data-act="mute" title="Silenciar (Mute)">M</button>
           <button class="ms-btn ${track.solo ? 'active-s' : ''}" data-act="solo" title="Solo">S</button>
+          <button class="ms-btn ${track.armed ? 'active-r' : ''}" data-act="arm" title="Armar para grabar (R)">R</button>
           ${track.type === 'audio'
-            ? `<button class="ms-btn ${track.armed ? 'active-r' : ''}" data-act="arm" title="Armar para grabación">R</button>
-               <button class="ms-btn" data-act="imp" title="Importar WAV/MP3/OGG">＋</button>`
+            ? `<button class="ms-btn" data-act="imp" title="Importar WAV/MP3/OGG">＋</button>`
             : `<button class="ms-btn" data-act="inst" title="Abrir panel de instrumento">🎹</button>`}
           <button type="button" class="th-pan-btn" title="Pan: ${panLabel} (arrastra para ajustar, doble clic = centro)">${panLabel}</button>
           <input type="range" class="th-vol-slider" min="0" max="1" step="0.01" value="${track.volume}" title="Volumen de pista" />

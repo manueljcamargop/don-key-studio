@@ -46,13 +46,17 @@ export class WebMIDIController {
     const d1 = data[1];
     const d2 = data[2] ?? 0;
 
-    const track = store.getSelectedTrack();
+    const armedMidi = store.state.tracks.find((t) => t.type === 'midi' && t.armed);
+    const sel = store.getSelectedTrack();
+    const track = armedMidi || (sel?.type === 'midi' ? sel : store.state.tracks.find((t) => t.type === 'midi'));
     if (!track || track.type !== 'midi') return;
 
     if (status === 0x90 && d2 > 0) {
       audioEngine.playNoteLive(track, d1, d2);
+      if (store.state.isRecording) audioEngine.recordMidiNoteOn(d1, d2);
     } else if (status === 0x80 || (status === 0x90 && d2 === 0)) {
       audioEngine.stopNoteLive(track, d1);
+      if (store.state.isRecording) audioEngine.recordMidiNoteOff(d1);
     } else if (status === 0xc0) {
       // Program Change (Bank 0)
       store.updateTrack(track.id, { soundIndex: d1 % 128 });

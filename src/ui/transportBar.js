@@ -12,6 +12,7 @@ const ICONS = {
   record: `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="5.5"/></svg>`,
   loop: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 5.5H4.5a2.5 2.5 0 0 0-2.5 2.5v1"/><path d="M3.5 10.5h8a2.5 2.5 0 0 0 2.5-2.5V7"/><path d="M10.5 3.5l2 2-2 2"/><path d="M5.5 12.5l-2-2 2-2"/></svg>`,
   metro: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13.5h6l-1.5-10h-3L5 13.5z"/><path d="M8 10.5l3.5-5.5"/><circle cx="8" cy="10.5" r="0.8" fill="currentColor"/></svg>`,
+  lowLatency: `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M9.2 1.5L3.5 9h4.2L6.8 14.5 12.5 7H8.3l.9-5.5z"/></svg>`,
   undo: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6H10a3.5 3.5 0 1 1 0 7H7"/><path d="M6.5 3.5L4 6l2.5 2.5"/></svg>`,
   redo: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 6H6a3.5 3.5 0 1 0 0 7h3"/><path d="M9.5 3.5L12 6l-2.5 2.5"/></svg>`,
   open: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7z"/></svg>`,
@@ -59,6 +60,7 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
       <div class="tb-md-group">
         <button id="btn-loop" class="md-icon-btn toggle" title="Bucle (B)">${ICONS.loop}</button>
         <button id="btn-metro" class="md-icon-btn toggle" title="Metrónomo (M)">${ICONS.metro}</button>
+        <button id="btn-low-latency" class="md-icon-btn ll" title="Modo Baja Latencia por software">${ICONS.lowLatency}</button>
       </div>
       <div class="tb-md-group">
         <button id="btn-undo" class="md-icon-btn" title="Deshacer (Ctrl+Z)">${ICONS.undo}</button>
@@ -123,6 +125,7 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
   const btnRecord = container.querySelector('#btn-record');
   const btnLoop = container.querySelector('#btn-loop');
   const btnMetro = container.querySelector('#btn-metro');
+  const btnLowLatency = container.querySelector('#btn-low-latency');
   const lcdBars = container.querySelector('#lcd-bars');
   const lcdSmpte = container.querySelector('#lcd-smpte');
   const bpmInput = container.querySelector('#bpm-input');
@@ -167,6 +170,10 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
     btnRecord.classList.toggle('active', s.isRecording);
     btnLoop.classList.toggle('active', s.loopEnabled);
     btnMetro.classList.toggle('active', s.metronomeEnabled);
+    btnLowLatency.classList.toggle('active', Boolean(s.lowLatencyMode));
+    btnLowLatency.title = s.lowLatencyMode
+      ? `Baja Latencia ACTIVA (~${audioEngine.getLatencyMs()} ms · lookahead 25 ms, mic sin DSP)`
+      : 'Activar Modo Baja Latencia por software';
     updateLCD(s.playheadBeat);
     syncPageTabs();
   }
@@ -208,17 +215,31 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
       onToast('Grabación detenida y añadida a la pista.');
       return;
     }
-    let audioTrack = store.state.tracks.find((t) => t.type === 'audio' && t.armed)
-      || (store.getSelectedTrack()?.type === 'audio' ? store.getSelectedTrack() : null)
-      || store.state.tracks.find((t) => t.type === 'audio');
 
-    if (!audioTrack) {
-      audioTrack = store.addTrack('audio', { name: 'Grabación Mic' });
+    const armedTrack = store.state.tracks.find((t) => t.armed);
+    const selTrack = store.getSelectedTrack();
+    const target = armedTrack || selTrack || store.state.tracks[0];
+
+    if (!target) {
+      onToast('Crea una pista MIDI o de Audio para grabar.', 'error');
+      return;
     }
-    store.updateTrack(audioTrack.id, { armed: true });
+
+    if (target.type === 'midi') {
+      store.updateTrack(target.id, { armed: true });
+      try {
+        await audioEngine.startMidiRecording(target.id);
+        onToast(`Grabando MIDI en "${target.name}"… Toca tu teclado MIDI o PC`);
+      } catch (err) {
+        onToast(err.message || 'No se pudo iniciar la grabación MIDI.', 'error');
+      }
+      return;
+    }
+
+    store.updateTrack(target.id, { armed: true });
     try {
-      await audioEngine.startRecording(audioTrack.id);
-      onToast(`Grabando micrófono en "${audioTrack.name}"…`);
+      await audioEngine.startRecording(target.id);
+      onToast(`Grabando micrófono en "${target.name}"…`);
     } catch (err) {
       onToast(err.message || 'No se pudo iniciar la grabación.', 'error');
     }
@@ -232,6 +253,17 @@ export function mountTransportBar(container, { onShowCredits, onToast }) {
   btnMetro.addEventListener('click', () => {
     store.state.metronomeEnabled = !store.state.metronomeEnabled;
     store.emit('transportChanged');
+  });
+
+  btnLowLatency.addEventListener('click', () => {
+    const on = store.toggleLowLatency();
+    if (store.state.isPlaying) {
+      audioEngine.pause();
+      audioEngine.play();
+    }
+    onToast(on
+      ? `Modo Baja Latencia activado (~${audioEngine.getLatencyMs()} ms)`
+      : 'Modo Baja Latencia desactivado');
   });
 
   bpmInput.addEventListener('change', () => {

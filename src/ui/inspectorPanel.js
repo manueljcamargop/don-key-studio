@@ -134,7 +134,7 @@ export function mountInspectorPanel(container, { onToast }) {
             </div>
 
             <div class="insp-kv"><span>Retardo</span><span>0 ms</span></div>
-            <div class="insp-kv"><span>Latencia</span><span>0 ms</span></div>
+            <div class="insp-kv"><span>Latencia</span><span>${audioEngine.getLatencyMs()} ms${store.state.lowLatencyMode ? ' (Baja)' : ''}</span></div>
 
             <div class="insp-seg-row">
               <span class="insp-seg-lbl">Grabar</span>
@@ -505,6 +505,7 @@ export function mountInspectorPanel(container, { onToast }) {
   });
   store.on('catalogLoaded', render);
   store.on('reverbChanged', render);
+  store.on('transportChanged', render);
 
   render();
   return { render };

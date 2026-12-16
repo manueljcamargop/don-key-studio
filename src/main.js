@@ -266,6 +266,7 @@ async function boot() {
       const pitch = store.state.octaveOffset * 12 + PC_KEYBOARD_MAP[e.code];
       heldPcKeys.set(e.code, { track, pitch });
       audioEngine.playNoteLive(track, pitch, 102);
+      if (store.state.isRecording) audioEngine.recordMidiNoteOn(pitch, 102);
       return;
     }
 
@@ -283,6 +284,7 @@ async function boot() {
     const held = heldPcKeys.get(e.code);
     if (held) {
       audioEngine.stopNoteLive(held.track, held.pitch);
+      if (store.state.isRecording) audioEngine.recordMidiNoteOff(held.pitch);
       heldPcKeys.delete(e.code);
     }
   });

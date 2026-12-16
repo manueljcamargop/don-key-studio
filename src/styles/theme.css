@@ -189,6 +189,11 @@ input[type="text"], input[type="search"], input[type="number"] {
   color: var(--accent-bright);
 }
 
+.md-icon-btn.ll.active {
+  background: rgba(224, 154, 43, 0.24);
+  color: #ffd166;
+}
+
 /* MorningDAW stacked readouts (value on top, tiny label below) */
 .tb-md-readouts {
   display: flex;
